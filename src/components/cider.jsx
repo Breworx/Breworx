@@ -51,6 +51,15 @@ const DEFAULT_ENZYME_RATE = "3";
 function savedEnzymeRate() {
   try { return localStorage.getItem(ENZYME_KEY) || DEFAULT_ENZYME_RATE; } catch { return DEFAULT_ENZYME_RATE; }
 }
+// Yeast nutrient: boiled Edmonds Active Yeast at 75 g/hL (0.75 g/L) unless
+// Steve has set his own rate; it's remembered like the enzyme rate.
+const NUTRIENT_KEY = "ciderNutrientRate";
+function savedNutrientRate() {
+  try { return localStorage.getItem(NUTRIENT_KEY) || "75"; } catch { return "75"; }
+}
+function rememberNutrientRate(v) {
+  try { if (v) localStorage.setItem(NUTRIENT_KEY, v); } catch { /* storage unavailable */ }
+}
 function rememberEnzymeRate(v) {
   try { if (v) localStorage.setItem(ENZYME_KEY, v); } catch { /* storage unavailable */ }
 }
@@ -242,7 +251,8 @@ export function CiderAdditionsTab({ batch, inventory, onLogAddition }) {
   const [fg, setFg] = useState("1.000");
   const [enzymeRate, setEnzymeRateRaw] = useState(savedEnzymeRate);
   const setEnzymeRate = (v) => { setEnzymeRateRaw(v); rememberEnzymeRate(v); };
-  const [nutrientRate, setNutrientRate] = useState("");
+  const [nutrientRate, setNutrientRateRaw] = useState(savedNutrientRate);
+  const setNutrientRate = (v) => { setNutrientRateRaw(v); rememberNutrientRate(v); };
   const L = cnum(litres) || 0;
   const phN = cnum(ph);
   const freeNeeded = phN != null && cnum(molecular) != null ? freeSo2For(phN, Number(molecular)) : null;
@@ -297,9 +307,9 @@ export function CiderAdditionsTab({ batch, inventory, onLogAddition }) {
           <NumberField label="Enzyme rate" value={enzymeRate} onChange={setEnzymeRate} step="0.1" suffix="g/hL" />
           <NumberField label="Nutrient rate" value={nutrientRate} onChange={setNutrientRate} step="1" suffix="g/hL" />
         </div>
-        <div style={{ ...ciderNote, marginTop: 8 }}>Rates vary a lot between products — use the dose on your product's label (g per 100L).</div>
+        <div style={{ ...ciderNote, marginTop: 8 }}>Rates vary a lot between products — use the dose on your product's label (g per 100L). Boiled Edmonds yeast as nutrient: about 75 g/hL (0.75 g/L), boiled 10 min in a little water and added at pitching. Apple juice is low in nitrogen, so don't skip it.</div>
         <DoseRow label="Pectic enzyme" grams={cnum(enzymeRate) && L ? (Number(enzymeRate) * L) / 100 : null} batch={batch} inventory={inventory} onLogAddition={onLogAddition} guess={/pectic|pectin|enzyme|lallzyme/i} />
-        <DoseRow label="Yeast nutrient" grams={cnum(nutrientRate) && L ? (Number(nutrientRate) * L) / 100 : null} batch={batch} inventory={inventory} onLogAddition={onLogAddition} guess={/nutrient|fermaid|yeast vit|dap/i} />
+        <DoseRow label="Yeast nutrient" grams={cnum(nutrientRate) && L ? (Number(nutrientRate) * L) / 100 : null} batch={batch} inventory={inventory} onLogAddition={onLogAddition} guess={/nutrient|fermaid|yeast vit|dap|edmonds/i} />
       </div>
     </>
   );
@@ -880,7 +890,8 @@ export function CiderDaySheet({ batches, inventory, tanks, nextNumber, onCreate,
   const [molecular, setMolecular] = useState("0.8");
   const [enzymeRate, setEnzymeRateRaw] = useState(savedEnzymeRate);
   const setEnzymeRate = (v) => { setEnzymeRateRaw(v); rememberEnzymeRate(v); };
-  const [nutrientRate, setNutrientRate] = useState("");
+  const [nutrientRate, setNutrientRateRaw] = useState(savedNutrientRate);
+  const setNutrientRate = (v) => { setNutrientRateRaw(v); rememberNutrientRate(v); };
   const [adds, setAdds] = useState([]); // { id, role, itemId, qty }
   const [notes, setNotes] = useState(() =>
     prefill?.plan
