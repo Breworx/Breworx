@@ -9,6 +9,8 @@
 //   - "listContacts"  → returns active Xero contacts, for linking to a Brewpoint customer
 //   - "createContact" → creates a new Xero contact from a Brewpoint customer's details
 //   - "createInvoice" → creates a sales invoice (ACCREC) for a fulfilled sales order
+//   - "createDraftInvoice" → same, but left as a DRAFT to check in Xero first (the cider recharge).
+//                       A separate action so an older deployment refuses it instead of approving it.
 //
 // Uses the same secrets as xero-callback:
 //   XERO_CLIENT_ID, XERO_CLIENT_SECRET
@@ -280,8 +282,9 @@ Deno.serve(async (req) => {
       return json({ contactId: created.ContactID, contactName: created.Name });
     }
 
-    if (action === "createInvoice") {
+    if (action === "createInvoice" || action === "createDraftInvoice") {
       const { contactId, customerName, customerEmail, reference, lineItems } = body;
+      const isDraft = action === "createDraftInvoice";
       if (!lineItems || lineItems.length === 0) return json({ error: "No line items provided" }, 400);
 
       let resolvedContactId = contactId || null;
@@ -308,7 +311,7 @@ Deno.serve(async (req) => {
         Type: "ACCREC",
         Contact: { ContactID: resolvedContactId },
         Date: new Date().toISOString().slice(0, 10),
-        Status: "AUTHORISED",
+        Status: isDraft ? "DRAFT" : "AUTHORISED",
         LineAmountTypes: "Exclusive",
         Reference: reference || "Brewpoint order",
         LineItems: lineItems.map((l) => ({
@@ -326,7 +329,7 @@ Deno.serve(async (req) => {
       });
       if (!res.ok) return json({ error: "Xero rejected the invoice", detail: res.data }, 400);
 
-      return json({ success: true, invoiceId: res.data.Invoices && res.data.Invoices[0] ? res.data.Invoices[0].InvoiceID : null });
+      return json({ success: true, contactId: resolvedContactId, invoiceId: res.data.Invoices && res.data.Invoices[0] ? res.data.Invoices[0].InvoiceID : null });
     }
 
     return json({ error: `Unknown action: ${action}` }, 400);

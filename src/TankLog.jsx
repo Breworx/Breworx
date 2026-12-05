@@ -2699,6 +2699,23 @@ function TankLogApp() {
     }
   };
 
+  // Monthly cider co recharge → a DRAFT invoice in Xero, so it's checked
+  // before it's approved. The contact is found by name, or created.
+  const sendCiderRechargeToXero = async ({ contactId, contactName, reference, lineItems }) => {
+    if (!lineItems || !lineItems.length) { showToast("error", "Nothing to invoice for that month."); return { error: "empty" }; }
+    const result = await callXeroApi("createDraftInvoice", { contactId, customerName: contactName, reference, lineItems });
+    if (result.error) {
+      console.error("Cider recharge to Xero failed:", result.error, result.detail);
+      const msg = /^Unknown action/.test(String(result.error))
+        ? "The Xero link needs updating before it can make draft invoices — nothing was sent."
+        : result.error === "Not connected to Xero" ? "Xero isn't connected — connect it in Settings first." : "Xero didn't take the invoice — check the Xero connection and try again.";
+      showToast("error", msg);
+    } else {
+      showToast("success", "Draft invoice is in Xero — check it and approve it there.");
+    }
+    return result;
+  };
+
   const advanceSalesOrderStatus = async (id, status) => {
     const { error } = await supabase.from("sales_orders").update({ status }).eq("id", id);
     if (error) { showToast("error", "Something didn't save — check your connection and try again."); return; }
@@ -5406,6 +5423,11 @@ function TankLogApp() {
                   setShowAdd(true);
                 }}
                 onOpenBatch={setSelectedId}
+                consumables={consumables}
+                costing={isOwner ? costingData : null}
+                abvMethod={exciseAbvMethod}
+                onSaveCosting={isOwner ? saveCosting : undefined}
+                onSendRechargeToXero={isOwner ? sendCiderRechargeToXero : undefined}
               />
             )}
 
