@@ -6,6 +6,7 @@ import { calcABV } from "../lib/brewing";
 import { latestReading } from "../lib/config";
 import { normItemName, remainingVolume, tankIsOccupied, uid, unitFactor } from "../lib/production";
 import { scrollFieldIntoView, today } from "../lib/utils";
+import { CiderRechargeTab } from "./ciderRecharge";
 
 // ─── Cider ──────────────────────────────────────────────────────────────────
 // Juice intake, additions, blending and back-sweetening for Cider/Perry
@@ -1193,7 +1194,7 @@ export function CiderDayRecipeCard({ batch }) {
   );
 }
 
-export function CiderView({ batches, inventory, tanks = [], nextNumber, onCreateBatch, onSaveCider, onRecordSweeten, onSetBatchFigures, onLogAddition, onStartBatch, onOpenBatch, focus }) {
+export function CiderView({ batches, inventory, tanks = [], nextNumber, onCreateBatch, onSaveCider, onRecordSweeten, onSetBatchFigures, onLogAddition, onStartBatch, onOpenBatch, focus, consumables, costing, abvMethod, onSaveCosting, onSendRechargeToXero }) {
   const [showDaySheet, setShowDaySheet] = useState(false);
   const ciderBatches = useMemo(
     () => batches.filter((b) => b.productType === CIDER_TYPE && !b.mergedIntoBatchId).sort((a, b) => String(b.startDate).localeCompare(String(a.startDate))),
@@ -1207,7 +1208,7 @@ export function CiderView({ batches, inventory, tanks = [], nextNumber, onCreate
     if (focus?.tab) setTab(focus.tab);
   }, [focus?.key]);
   const batch = ciderBatches.find((b) => b.id === batchId) || null;
-  const tabs = [["plan", "Plan"], ["juice", "Juice"], ["additions", "Additions"], ["blend", "Blend"], ["sweeten", "Sweeten"]];
+  const tabs = [["plan", "Plan"], ["juice", "Juice"], ["additions", "Additions"], ["blend", "Blend"], ["sweeten", "Sweeten"], ...(onSaveCosting && costing ? [["recharge", "Recharge"]] : [])];
   const [prefill, setPrefill] = useState(null);
   return (
     <div>
@@ -1250,6 +1251,9 @@ export function CiderView({ batches, inventory, tanks = [], nextNumber, onCreate
       )}
       {tab === "additions" && <CiderAdditionsTab key={batchId} batch={batch} inventory={inventory} onLogAddition={onLogAddition} />}
       {tab === "blend" && <CiderBlendTab ciderBatches={ciderBatches} onSaveCider={onSaveCider} />}
+      {tab === "recharge" && onSaveCosting && costing && (
+        <CiderRechargeTab batches={batches} inventory={inventory} consumables={consumables} costing={costing} abvMethod={abvMethod} onSaveCosting={onSaveCosting} onSendToXero={onSendRechargeToXero} />
+      )}
       {tab === "sweeten" && <CiderSweetenTab key={batchId} batch={batch} inventory={inventory} onSaveCider={onSaveCider} onRecordSweeten={onRecordSweeten} onLogAddition={onLogAddition} />}
     </div>
   );
