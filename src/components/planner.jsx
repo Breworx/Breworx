@@ -227,9 +227,9 @@ export function BrewPlannerView({ batches, recipes, tanks, salesOrders, mixedPac
   const addAll = async () => {
     setBusy(true);
     let n = parseInt(nextNumber, 10) || 1;
-    let f = parseInt(String(nextCiderNumber || "F0001").slice(1), 10) || 1;
+    let f = parseInt(String(nextCiderNumber || "FS0001").replace(/^\D+/, ""), 10) || 1;
     for (const sug of schedulable) {
-      if (isCider(sug)) { await addOne(sug, `F${String(f).padStart(4, "0")}`); f += 1; }
+      if (isCider(sug)) { await addOne(sug, `FS${String(f).padStart(4, "0")}`); f += 1; }
       else { await addOne(sug, String(n)); n += 1; }
     }
     setBusy(false);

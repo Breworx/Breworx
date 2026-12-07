@@ -628,10 +628,11 @@ function TankLogApp() {
   }, [selected?.id]);
   const recentBatches = recentBatchIds.map((id) => batches.find((b) => b.id === id)).filter(Boolean);
   const nextNumber = useMemo(() => String(Math.max(0, ...batches.map((b) => parseInt(b.number, 10) || 0)) + 1), [batches]);
-  // Cider batches have their own run: F0001, F0002, … (split tanks add A/B as usual).
+  // Cider batches have their own run: FS0001, FS0002, … (split tanks add A/B as usual).
+  // Older F0001-style numbers still count, so the run carries on from them.
   const nextCiderNumber = useMemo(() => {
-    const n = Math.max(0, ...batches.map((b) => { const m = /^F(\d+)/i.exec(String(b.number || "")); return m ? parseInt(m[1], 10) : 0; }));
-    return `F${String(n + 1).padStart(4, "0")}`;
+    const n = Math.max(0, ...batches.map((b) => { const m = /^FS?(\d+)/i.exec(String(b.number || "")); return m ? parseInt(m[1], 10) : 0; }));
+    return `FS${String(n + 1).padStart(4, "0")}`;
   }, [batches]);
   const selectedPO = useMemo(() => purchaseOrders.find((p) => p.id === selectedPOId) || null, [purchaseOrders, selectedPOId]);
   const nextPONumber = useMemo(() => {
