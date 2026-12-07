@@ -3913,7 +3913,7 @@ function TankLogApp() {
     const idx = stages.indexOf(batch.stage);
     if (idx >= stages.length - 1) return;
     const nextStage = stages[idx + 1];
-    if (batch.stage === "Primary" && nextStage === "Cooling") {
+    if (batch.stage === "Primary" && nextStage === "Cooling" && batch.productType !== "Cider/Perry") {
       const hasPass = (batch.diacetylTests || []).some((t) => t.result === "pass");
       if (!hasPass) return;
     }
