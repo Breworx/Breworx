@@ -816,7 +816,8 @@ export function BatchDetail({ batch, onBack, onAdvance, onMoveBack, onLogReading
         )}
         {!inMashTun && !inKettle && stageIdx < stages.length - 1 && (() => {
           const nextStage = stages[stageIdx + 1];
-          const needsDiacetylPass = batch.stage === "Primary" && nextStage === "Cooling";
+          // Cider has no diacetyl rest (and no diacetyl section on its page), so it never waits on one.
+          const needsDiacetylPass = !isCider && batch.stage === "Primary" && nextStage === "Cooling";
           const hasDiacetylPass = (batch.diacetylTests || []).some((t) => t.result === "pass");
           const isPackagingStep = nextStage === "Packaged";
           const isBriteStep = nextStage === "Brite Tank";
