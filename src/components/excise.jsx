@@ -397,7 +397,21 @@ export function auditRunDetail(r, batchById) {
   };
 }
 
-export function ExciseAuditReport({ months, batches = [], companyName, abvMethod, onClose, closeLabel = "Close" }) {
+export function ExciseAuditReport({ months, batches = [], companyName, abvMethod, onClose, closeLabel = "Close", sales = null }) {
+  // Litres sold per month from Xero (owner's own report only — auditor links
+  // never include sales).
+  const salesByPeriod = useMemo(() => (sales ? Object.fromEntries(sales.map((x) => [x.period, x])) : null), [sales]);
+  const soldText = (p) => {
+    if (!salesByPeriod) return "";
+    const x = salesByPeriod[p];
+    if (!x) return "Sold (Xero) 0 L";
+    const docs = `${x.invoiceCount} invoice${x.invoiceCount === 1 ? "" : "s"}${x.creditCount ? `, ${x.creditCount} credit note${x.creditCount === 1 ? "" : "s"}` : ""}`;
+    return `Sold (Xero) ${fmtL(x.litres)} from ${docs}`;
+  };
+  const unmappedText = (p) => {
+    const u = salesByPeriod && salesByPeriod[p] ? Object.entries(salesByPeriod[p].unmapped || {}) : [];
+    return u.length ? `Xero items not linked to a beer (not counted in litres sold): ${u.map(([c, q]) => `${c} × ${q}`).join(", ")}` : "";
+  };
   const active = months.filter((m) => m.status !== "nil" || m.ret);
   const keys = active.map((m) => m.period).sort();
   const [from, setFrom] = useState(keys[0] || "");
@@ -420,6 +434,7 @@ export function ExciseAuditReport({ months, batches = [], companyName, abvMethod
     levy: round2(sum((m) => m.ret?.declaredLevy)),
     levyGst: round2(sum((m) => m.ret?.declaredLevyGst)),
     ticked: ordered.filter((m) => m.ret?.declaredOnTsw).length,
+    sold: salesByPeriod ? round3(ordered.reduce((t, m) => t + (salesByPeriod[m.period]?.litres || 0), 0)) : null,
   };
   const fileTag = ordered.length ? `${ordered[0].period}_to_${ordered[ordered.length - 1].period}` : "none";
   const oneMonth = ordered.length === 1;
@@ -439,15 +454,19 @@ export function ExciseAuditReport({ months, batches = [], companyName, abvMethod
         fileName: `${companyName || "Brewery"} excise ${tag}.pdf`,
         intro: "",
         counts: "",
-        summaryLine: "",
+        summaryLine: salesByPeriod ? `Totals for the period: packaged ${fmtL(totals.litres)}, declared ${fmtL(totals.declaredLitres)}, sold (Xero invoices less credit notes) ${fmtL(totals.sold)}. Sales are counted in the month they were invoiced, so they can differ from packaging by timing and stock on hand.` : "",
         // Kept simple: what was declared and what was packaged, no notes.
         renderMonth: (m, { text, table, ensure }) => {
           ensure(30);
           text(monthLabelFromKey(m.period), { size: 12, bold: true, gap: 0.8 });
           text(
             `${m.ret ? `Entry ${m.ret.entryNumber || "—"} · Filed ${m.ret.filedDate || "—"} · ` : "Not declared · "}Packaged ${fmtL(m.appLitres)} / ${round3(m.appLal).toFixed(3)} LAL · Declared ${fmtL(m.ret?.declaredLitres)} / ${m.ret?.declaredLal != null ? Number(m.ret.declaredLal).toFixed(3) : "—"} LAL`,
-            { size: 8.5, color: [92, 107, 84], gap: 2 }
+            { size: 8.5, color: [92, 107, 84], gap: salesByPeriod ? 0.5 : 2 }
           );
+          if (salesByPeriod) {
+            text(soldText(m.period), { size: 8.5, color: [92, 107, 84], gap: unmappedText(m.period) ? 0.5 : 2 });
+            if (unmappedText(m.period)) text(unmappedText(m.period), { size: 8, color: [138, 109, 11], gap: 2 });
+          }
           const dl = m.ret?.declaredLines || [];
           if (dl.length) {
             text("Declared on TSW", { size: 8, bold: true, gap: 0.5 });
@@ -485,8 +504,9 @@ export function ExciseAuditReport({ months, batches = [], companyName, abvMethod
   const exportSummary = () =>
     downloadCSV(
       `excise-audit-summary-${fileTag}.csv`,
-      ["Month", "Status", "Declared on TSW", "Entry number", "Filed", "Packaged litres", "Packaged LAL", "Declared litres", "Declared LAL", "Litres difference", "LAL difference", "Screenshots", "Reviewed by", "Notes / issues"],
+      ["Month", "Status", "Declared on TSW", "Entry number", "Filed", "Packaged litres", "Packaged LAL", "Declared litres", "Declared LAL", "Litres difference", "LAL difference", "Screenshots", "Reviewed by", "Notes / issues", ...(salesByPeriod ? ["Sold litres (Xero)", "Xero invoices", "Xero credit notes", "Packaged minus sold", "Xero items not linked"] : [])],
       ordered.map((m) => {
+        const x = salesByPeriod ? salesByPeriod[m.period] : null;
         return [
           monthLabelFromKey(m.period),
           AUDIT_STATUS[m.status]?.label || m.status,
@@ -502,6 +522,7 @@ export function ExciseAuditReport({ months, batches = [], companyName, abvMethod
           (m.ret?.screenshotPaths || []).length,
           m.ret?.reviewedBy || "",
           [...m.issues.map((i) => i.text), m.ret?.varianceExplanation ? `Explanation: ${m.ret.varianceExplanation}` : ""].filter(Boolean).join(" | "),
+          ...(salesByPeriod ? [x ? x.litres : 0, x ? x.invoiceCount : 0, x ? x.creditCount : 0, round3(m.appLitres - (x ? x.litres : 0)), x ? Object.entries(x.unmapped || {}).map(([c, q]) => `${c} x ${q}`).join("; ") : ""] : []),
         ];
       })
     );
@@ -581,7 +602,32 @@ export function ExciseAuditReport({ months, batches = [], companyName, abvMethod
         <h1 className="no-print" style={{ fontFamily: "'Oswald', sans-serif", fontSize: 26, fontWeight: 500, margin: "4px 0 6px" }}>Excise Self-Audit Report</h1>
         <div style={{ fontSize: 12.5, lineHeight: 1.55, marginBottom: 18, color: "#2A3324" }}>
           Volumes only — no dollar amounts are included. Each month's declared excise return is compared with production records. Duty is declared at packaging, so declared litres and litres of alcohol (LAL) are checked against beer packaged that month, using {abvMethod === "label" ? "label" : "measured"} ABV. LAL is litres × ABV cut to 3 decimals, as TSW calculates it. Differences within rounding (0.5%, or 1 L / 0.05 LAL) are treated as matching. This is an internal check prepared by the brewery, not a Customs assessment.
+          {salesByPeriod && " Litres sold come from approved and paid Xero sales invoices less credit notes, in the month they were invoiced, using each Xero item's beer and container size. Sales and packaging differ month to month because of stock on hand, so the totals over a longer period are the useful comparison."}
         </div>
+        {salesByPeriod && ordered.length > 1 && (
+          <div className="audit-month" style={{ marginBottom: 18 }}>
+            <div style={{ fontSize: 11, letterSpacing: "0.05em", textTransform: "uppercase", color: "#5C6B54", marginBottom: 4 }}>Packaged, declared and sold by month (litres)</div>
+            <table style={{ width: "100%", borderCollapse: "collapse" }}>
+              <thead><tr><th style={th}>Month</th><th style={{ ...th, textAlign: "right" }}>Packaged</th><th style={{ ...th, textAlign: "right" }}>Declared</th><th style={{ ...th, textAlign: "right" }}>Sold (Xero)</th></tr></thead>
+              <tbody>
+                {ordered.map((m) => (
+                  <tr key={m.period}>
+                    <td style={td}>{monthLabelFromKey(m.period)}</td>
+                    <td style={num}>{round3(m.appLitres).toLocaleString("en-NZ", { maximumFractionDigits: 1 })}</td>
+                    <td style={num}>{m.ret?.declaredLitres != null ? Number(m.ret.declaredLitres).toLocaleString("en-NZ", { maximumFractionDigits: 1 }) : "—"}</td>
+                    <td style={num}>{(salesByPeriod[m.period]?.litres || 0).toLocaleString("en-NZ", { maximumFractionDigits: 1 })}</td>
+                  </tr>
+                ))}
+                <tr>
+                  <td style={{ ...td, fontWeight: 600 }}>Total</td>
+                  <td style={{ ...num, fontWeight: 600 }}>{totals.litres.toLocaleString("en-NZ", { maximumFractionDigits: 1 })}</td>
+                  <td style={{ ...num, fontWeight: 600 }}>{totals.declaredLitres.toLocaleString("en-NZ", { maximumFractionDigits: 1 })}</td>
+                  <td style={{ ...num, fontWeight: 600 }}>{(totals.sold || 0).toLocaleString("en-NZ", { maximumFractionDigits: 1 })}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
 
         {ordered.map((m) => {
           const lines = tswLinesForRows(m.rows);
@@ -598,6 +644,8 @@ export function ExciseAuditReport({ months, batches = [], companyName, abvMethod
               <div style={{ fontFamily: "'JetBrains Mono', monospace", color: "#2A3324" }}>
                 Packaged {fmtL(m.appLitres)} / {round3(m.appLal).toFixed(3)} LAL · Declared {fmtL(m.ret?.declaredLitres)} / {m.ret?.declaredLal != null ? Number(m.ret.declaredLal).toFixed(3) : "—"} LAL
               </div>
+              {salesByPeriod && <div style={{ fontFamily: "'JetBrains Mono', monospace", color: "#2A3324", marginTop: 2 }}>{soldText(m.period)}</div>}
+              {salesByPeriod && unmappedText(m.period) && <div style={{ color: "#8A6D0B", marginTop: 2 }}>{unmappedText(m.period)}</div>}
               {m.ret && (
                 <div style={{ color: "#5C6B54", marginTop: 3 }}>
                   Entry {m.ret.entryNumber || "—"} · Filed {m.ret.filedDate || "—"} · {(m.ret.screenshotPaths || []).length} screenshot(s) on file
@@ -701,7 +749,8 @@ export function ExciseAuditReport({ months, batches = [], companyName, abvMethod
   );
 }
 
-export function ExciseSelfAudit({ batches, abvMethod, exciseItemCodes, exciseReturns, companyName, onSaveReturn, onDeleteReturn, onReviewReturn, onReadScreenshot, onImportGroup, onViewScreenshot, onSetDeclared, onShareWithAuditor }) {
+export function ExciseSelfAudit({ batches, abvMethod, exciseItemCodes, exciseReturns, companyName, onSaveReturn, onDeleteReturn, onReviewReturn, onReadScreenshot, onImportGroup, onViewScreenshot, onSetDeclared, onShareWithAuditor, salesMonths = null, onRefreshSales }) {
+  const [salesBusy, setSalesBusy] = useState(false);
   const [filter, setFilter] = useState("all");
   const [editingMonth, setEditingMonth] = useState(null);
   const [importGroups, setImportGroups] = useState(null);
@@ -826,6 +875,29 @@ export function ExciseSelfAudit({ batches, abvMethod, exciseItemCodes, exciseRet
           {onShareWithAuditor && (
             <button onClick={onShareWithAuditor} style={{ ...auditSecondaryBtn, width: "100%", marginBottom: 12 }}>Share with auditor (read-only link)</button>
           )}
+          {onRefreshSales && (() => {
+            const first = counted.length ? [...counted].map((m) => m.period).sort()[0] : null;
+            const since = first ? `${first}-01` : null;
+            const last = (salesMonths || []).reduce((a, x) => (x.refreshedAt && x.refreshedAt > a ? x.refreshedAt : a), "");
+            const unlinked = new Set((salesMonths || []).flatMap((x) => Object.keys(x.unmapped || {})));
+            return (
+              <div style={{ background: "#FFFFFF", border: "1px solid #DDE0C8", borderRadius: 6, padding: "10px 12px", marginBottom: 12, fontSize: 12.5, color: "#2A3324", lineHeight: 1.5 }}>
+                <div style={{ fontWeight: 600, marginBottom: 2 }}>Sales from Xero</div>
+                <div style={{ color: "#5C6B54", marginBottom: 8 }}>
+                  Adds litres sold each month (approved and paid invoices less credit notes) to the audit report, next to packaged and declared. Only on your own report — auditor links never include sales.
+                  {last ? ` Last updated ${new Date(last).toLocaleDateString("en-NZ")} (${(salesMonths || []).length} months).` : " Not pulled yet."}
+                  {unlinked.size > 0 && <span style={{ color: "#8A6D0B" }}> {unlinked.size} Xero item{unlinked.size === 1 ? " isn't" : "s aren't"} linked to a beer, so {unlinked.size === 1 ? "it's" : "they're"} listed but not counted: {[...unlinked].slice(0, 8).join(", ")}{unlinked.size > 8 ? "…" : ""}.</span>}
+                </div>
+                <button
+                  disabled={salesBusy || !since}
+                  onClick={async () => { setSalesBusy(true); await onRefreshSales(since); setSalesBusy(false); }}
+                  style={{ ...auditSecondaryBtn, width: "100%", opacity: salesBusy ? 0.6 : 1 }}
+                >
+                  {salesBusy ? "Reading Xero… (can take a minute)" : `${last ? "Update" : "Get"} sales from Xero since ${since ? monthLabelFromKey(since.slice(0, 7)) : "—"}`}
+                </button>
+              </div>
+            );
+          })()}
           <div style={{ display: "flex", border: "1px solid #DDE0C8", borderRadius: 4, overflow: "hidden", marginBottom: 12 }}>
             {[["all", "All months"], ["attention", "Needs a look"]].map(([k, l]) => (
               <button key={k} onClick={() => setFilter(k)} style={{ flex: 1, background: filter === k ? "#5C9A3C" : "#F5F1E4", border: "none", padding: 9, color: filter === k ? "#16191A" : "#5C6B54", fontSize: 12.5, cursor: "pointer" }}>{l}</button>
@@ -902,7 +974,7 @@ export function ExciseSelfAudit({ batches, abvMethod, exciseItemCodes, exciseRet
           onSaveGroup={(g, opts) => onImportGroup(g, monthsByPeriod[g.period] || { period: g.period, appLitres: 0, appLal: 0 }, opts)}
         />
       )}
-      {showReport && <ExciseAuditReport months={months} batches={batches} companyName={companyName} abvMethod={abvMethod} onClose={() => setShowReport(false)} />}
+      {showReport && <ExciseAuditReport months={months} batches={batches} companyName={companyName} abvMethod={abvMethod} sales={onRefreshSales ? salesMonths : null} onClose={() => setShowReport(false)} />}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { MarketingView } from "./components/marketing";
 import { supabase } from "./supabaseClient";
 import { productKeyForBatch } from "./lib/brewPlanner";
 import { rowToBatch, batchToRow, rowToInventoryItem, inventoryItemToRow, rowToPO, poToRow, rowToRecipe, recipeToRow, rowToProfile, rowToTank, tankToRow, rowToStockTake, stockTakeToRow, rowToFoodSafetyRecord, foodSafetyRecordToRow, rowToSupplier, supplierToRow, rowToCustomer, customerToRow, rowToCustomerPrice, customerPriceToRow, rowToYeastHarvest, yeastHarvestToRow, rowToMixedPackType, mixedPackTypeToRow, rowToMixedPackAssembly, mixedPackAssemblyToRow, rowToPestStation, pestStationToRow, rowToExciseItemCode, exciseItemCodeToRow, rowToExciseReturn, exciseReturnToRow, rowToAiFeedback, aiFeedbackToRow, rowToKeg, kegToRow, rowToTriangleTest, triangleTestToRow, rowToSalesOrder, salesOrderToRow, rowToSupplierDocument, supplierDocumentToRow, rowToConsumable, consumableToRow, rowToPackageType, packageTypeToRow, rowToReminder, reminderToRow, rowToActivity, activityToRow, rowToKegPool, rowToKegPoolLog } from "./lib/mappers";
+import { salesLitresByMonth, rowToSalesMonth, salesMonthToRow } from "./lib/exciseSales";
 import { AuthScreen, DeleteAccountModal, DeleteCompanyModal, EmailConfirmedScreen } from "./components/account";
 import { AuditSharesModal } from "./components/auditor";
 import { BatchDetail } from "./components/batchDetail";
@@ -127,6 +128,8 @@ function TankLogApp() {
   const [kegCleanTask, setKegCleanTask] = useState(null); // task being ticked off, or {} for a plain clean
   const [triangleTests, setTriangleTests] = useState([]);
   const [exciseReturns, setExciseReturns] = useState([]);
+  // Litres sold per month from Xero, for the excise self-audit (owner pulls it).
+  const [exciseSalesMonths, setExciseSalesMonths] = useState([]);
   const [showClearStock, setShowClearStock] = useState(false);
   const [showRepack, setShowRepack] = useState(false);
   const [editingTriangleTest, setEditingTriangleTest] = useState(null);
@@ -567,6 +570,9 @@ function TankLogApp() {
       if (exciseReturnsRes.error) console.error(exciseReturnsRes.error);
       else setExciseReturns(exciseReturnsRes.data.map(rowToExciseReturn));
       // Which Xero item is which beer — optional, like the self-audit.
+      const exciseSalesRes = await supabase.from("excise_sales_months").select("*").eq("company_id", myProfile.companyId);
+      if (exciseSalesRes.error) console.error(exciseSalesRes.error);
+      else if (!cancelled) setExciseSalesMonths((exciseSalesRes.data || []).map(rowToSalesMonth));
       const salesMapRes = await supabase.from("xero_sales_item_map").select("*").eq("company_id", myProfile.companyId);
       if (salesMapRes.error) console.error(salesMapRes.error);
       else if (!cancelled) setXeroSalesMap(salesMapRes.data || []);
@@ -1342,7 +1348,7 @@ function TankLogApp() {
     "supplier_documents", "stock_takes", "customers", "customer_prices", "sales_orders", "kegs", "mixed_pack_types",
     "mixed_pack_assemblies", "yeast_harvests", "triangle_tests", "food_safety_records", "pest_stations", "reminders", "keg_pools", "keg_pool_log",
     "excise_item_codes", "excise_returns", "label_strengths", "beer_aliases", "brew_plan_settings", "costing_settings", "xero_settings",
-    "xero_item_mappings", "xero_sales_item_map", "xero_stock_sales", "profiles", "activity_log", "ai_helper_feedback",
+    "xero_item_mappings", "xero_sales_item_map", "xero_stock_sales", "excise_sales_months", "profiles", "activity_log", "ai_helper_feedback",
   ];
   const [backupBusy, setBackupBusy] = useState("");
   const downloadFullBackup = async () => {
@@ -4485,6 +4491,33 @@ function TankLogApp() {
     logActivity("deleted", "excise_return", ret.period, `Excise return for ${monthLabelFromKey(ret.period)} deleted`);
   };
 
+  // Pulls every approved/paid sales invoice and credit note from Xero since
+  // `since`, turns them into litres sold per month with the Xero item → beer
+  // mapping, and saves the months so the self-audit can show packaged vs
+  // declared vs sold. Read-only on Xero.
+  const refreshExciseSales = async (since) => {
+    const result = await callXeroApi("listSales", { since });
+    if (!result || result.error) {
+      console.error("Excise sales pull failed:", result && result.error, result && result.detail);
+      showToast("error", result && /reconnect|Not connected/i.test(String(result.error)) ? "Xero isn't connected — reconnect it in Settings first." : "Couldn't read sales from Xero — try again in a minute.");
+      return false;
+    }
+    const months = salesLitresByMonth(result.docs || [], xeroSalesMap);
+    if (months.length) {
+      const { error } = await supabase.from("excise_sales_months").upsert(months.map((m) => salesMonthToRow(profile.companyId, m)), { onConflict: "company_id,period" });
+      if (error) { console.error(error); showToast("error", "Got the sales from Xero but couldn't save them — check your connection."); return false; }
+    }
+    setExciseSalesMonths((prev) => {
+      const byP = Object.fromEntries(prev.map((m) => [m.period, m]));
+      months.forEach((m) => (byP[m.period] = { ...m, refreshedAt: new Date().toISOString() }));
+      return Object.values(byP).sort((a, b) => a.period.localeCompare(b.period));
+    });
+    const unmapped = new Set(months.flatMap((m) => Object.keys(m.unmapped)));
+    showToast("success", `Sales from Xero updated — ${months.length} months${unmapped.size ? `, ${unmapped.size} Xero item${unmapped.size === 1 ? "" : "s"} not linked to a beer` : ""}.`);
+    logActivity("synced", "excise", "Sales from Xero", `Pulled Xero sales since ${since} for the excise self-audit (${months.length} months)`);
+    return true;
+  };
+
   const setExciseDeclared = async (period, declared) => {
     const patch = declared
       ? { declared_on_tsw: true, declared_on_tsw_at: new Date().toISOString(), declared_on_tsw_by: profile.name || "Owner" }
@@ -5453,6 +5486,8 @@ function TankLogApp() {
                 onImportGroup={importExciseScreenshotGroup}
                 onViewScreenshot={viewExciseScreenshot}
                 onShareWithAuditor={isOwner ? () => setAuditShareScope("excise") : undefined}
+                salesMonths={isOwner ? exciseSalesMonths : null}
+                onRefreshSales={isOwner ? refreshExciseSales : undefined}
               />
             )}
 
