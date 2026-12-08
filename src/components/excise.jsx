@@ -400,7 +400,10 @@ export function auditRunDetail(r, batchById) {
 export function ExciseAuditReport({ months, batches = [], companyName, abvMethod, onClose, closeLabel = "Close", sales = null }) {
   // Litres sold per month from Xero (owner's own report only — auditor links
   // never include sales).
-  const salesByPeriod = useMemo(() => (sales ? Object.fromEntries(sales.map((x) => [x.period, x])) : null), [sales]);
+  // Off by default so the report reads exactly like the packaged-vs-declared
+  // check; tick it to add Xero sales when someone asks.
+  const [showSales, setShowSales] = useState(false);
+  const salesByPeriod = useMemo(() => (sales && showSales ? Object.fromEntries(sales.map((x) => [x.period, x])) : null), [sales, showSales]);
   const soldText = (p) => {
     if (!salesByPeriod) return "";
     const x = salesByPeriod[p];
@@ -591,6 +594,12 @@ export function ExciseAuditReport({ months, batches = [], companyName, abvMethod
             <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} style={{ width: 18, height: 18, accentColor: "#5C9A3C" }} />
             Full breakdown
           </label>
+          {sales && sales.length > 0 && (
+            <label style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: 4 }}>
+              <input type="checkbox" checked={showSales} onChange={(e) => setShowSales(e.target.checked)} style={{ width: 18, height: 18, accentColor: "#5C9A3C" }} />
+              Show Xero sales
+            </label>
+          )}
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button onClick={exportSummary} disabled={!ordered.length} style={{ ...auditSecondaryBtn, padding: "8px 12px", flex: "1 1 180px" }}>Spreadsheet — monthly summary</button>
