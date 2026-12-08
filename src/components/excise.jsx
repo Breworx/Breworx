@@ -411,6 +411,16 @@ export function ExciseAuditReport({ months, batches = [], companyName, abvMethod
     const docs = `${x.invoiceCount} invoice${x.invoiceCount === 1 ? "" : "s"}${x.creditCount ? `, ${x.creditCount} credit note${x.creditCount === 1 ? "" : "s"}` : ""}`;
     return `Sold (Xero) ${fmtL(x.litres)} from ${docs}`;
   };
+  // Packaged vs sold for each beer in a month, with batch names and Xero
+  // items grouped to the same beer (Settings → Xero → Same beer).
+  const beerSplit = (m) => {
+    if (!salesByPeriod) return [];
+    const by = {};
+    const add = (name, k, v) => { const b = (canonicalBeerName(name) || name).trim(); const key = b.toLowerCase(); (by[key] || (by[key] = { beer: b, packaged: 0, sold: 0 }))[k] += v; };
+    (m.rows || []).forEach((r) => add(r.batchName, "packaged", r.volumeL || 0));
+    Object.entries(salesByPeriod[m.period]?.byProduct || {}).forEach(([name, l]) => add(name, "sold", Number(l) || 0));
+    return Object.values(by).filter((x) => Math.round(x.packaged) || Math.round(x.sold)).sort((a, b) => a.beer.localeCompare(b.beer));
+  };
   const unmappedText = (p) => {
     const u = salesByPeriod && salesByPeriod[p] ? Object.entries(salesByPeriod[p].unmapped || {}) : [];
     return u.length ? `Xero items not linked to a beer (not counted in litres sold): ${u.map(([c, q]) => `${c} × ${q}`).join(", ")}` : "";
@@ -467,8 +477,10 @@ export function ExciseAuditReport({ months, batches = [], companyName, abvMethod
             { size: 8.5, color: [92, 107, 84], gap: salesByPeriod ? 0.5 : 2 }
           );
           if (salesByPeriod) {
-            text(soldText(m.period), { size: 8.5, color: [92, 107, 84], gap: unmappedText(m.period) ? 0.5 : 2 });
-            if (unmappedText(m.period)) text(unmappedText(m.period), { size: 8, color: [138, 109, 11], gap: 2 });
+            text(soldText(m.period), { size: 8.5, color: [92, 107, 84], gap: 0.5 });
+            if (unmappedText(m.period)) text(unmappedText(m.period), { size: 8, color: [138, 109, 11], gap: 0.5 });
+            const split = beerSplit(m);
+            if (split.length) text(`By beer (packaged / sold): ${split.map((x) => `${x.beer} ${Math.round(x.packaged)} / ${Math.round(x.sold)} L`).join("; ")}`, { size: 8, color: [92, 107, 84], gap: 2 });
           }
           const dl = m.ret?.declaredLines || [];
           if (dl.length) {
@@ -655,6 +667,16 @@ export function ExciseAuditReport({ months, batches = [], companyName, abvMethod
               </div>
               {salesByPeriod && <div style={{ fontFamily: "'JetBrains Mono', monospace", color: "#2A3324", marginTop: 2 }}>{soldText(m.period)}</div>}
               {salesByPeriod && unmappedText(m.period) && <div style={{ color: "#8A6D0B", marginTop: 2 }}>{unmappedText(m.period)}</div>}
+              {salesByPeriod && beerSplit(m).length > 0 && (
+                <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 6 }}>
+                  <thead><tr><th style={th}>Beer</th><th style={{ ...th, textAlign: "right" }}>Packaged</th><th style={{ ...th, textAlign: "right" }}>Sold (Xero)</th></tr></thead>
+                  <tbody>
+                    {beerSplit(m).map((x) => (
+                      <tr key={x.beer}><td style={td}>{x.beer}</td><td style={num}>{fmtL(x.packaged)}</td><td style={num}>{fmtL(x.sold)}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
               {m.ret && (
                 <div style={{ color: "#5C6B54", marginTop: 3 }}>
                   Entry {m.ret.entryNumber || "—"} · Filed {m.ret.filedDate || "—"} · {(m.ret.screenshotPaths || []).length} screenshot(s) on file
