@@ -321,3 +321,97 @@ export function priceFor(settings, customerName, channel, format) {
   const own = num(c?.prices?.[format]);
   return own != null ? own : defaultPrice(settings, channel, format);
 }
+
+// ─── Finished stock (filled packs ready to sell) ────────────────────────────
+// Per lot and pack: filled minus dispatched. Bulk is in litres.
+export function lotPackStock(lot) {
+  const out = {};
+  (lot.fills || []).forEach((f) => { out[f.format] = (out[f.format] || 0) + (num(f.count) || 0); });
+  (lot.dispatches || []).forEach((d) => { if (d.format) out[d.format] = (out[d.format] || 0) - (num(d.count) || 0); });
+  return out;
+}
+
+// Ready-to-sell by pack, each with the lots it's in, oldest first.
+export function finishedStock(lots, settings) {
+  const s = juiceSettings(settings);
+  const byPack = {};
+  lots.filter((l) => l.status !== "closed").forEach((l) => {
+    Object.entries(lotPackStock(l)).forEach(([fmt, n]) => {
+      if (n <= 0) return;
+      if (!byPack[fmt]) byPack[fmt] = { format: fmt, total: 0, lots: [] };
+      byPack[fmt].total += n;
+      byPack[fmt].lots.push({ lot: l, count: n });
+    });
+  });
+  const order = (a, b) => String(a.lot.bestBefore || a.lot.pressDate || "").localeCompare(String(b.lot.bestBefore || b.lot.pressDate || ""));
+  Object.values(byPack).forEach((p) => p.lots.sort(order));
+  // Packs in the order they're listed in Settings, then anything else.
+  const names = s.packs.map((p) => p.name);
+  return Object.values(byPack).sort((a, b) => (names.indexOf(a.format) + 1 || 999) - (names.indexOf(b.format) + 1 || 999));
+}
+
+// Take `count` of a pack from the oldest lots first. Returns
+// { picks: [{ lotId, lotNumber, count }], short }.
+export function allocatePack(lots, format, count, settings) {
+  const pack = finishedStock(lots, settings).find((p) => p.format === format);
+  let left = num(count) || 0;
+  const picks = [];
+  (pack?.lots || []).forEach(({ lot, count: have }) => {
+    if (left <= 0) return;
+    const take = Math.min(have, left);
+    picks.push({ lotId: lot.id, lotNumber: lot.lotNumber, count: take });
+    left -= take;
+  });
+  return { picks, short: Math.max(0, left) };
+}
+
+// Packs needed for open orders, against what's ready.
+export function orderShortfalls(orders, lots, settings) {
+  const need = {};
+  orders.filter((o) => o.kind === "order" && o.status === "open").forEach((o) => (o.lines || []).forEach((l) => { need[l.format] = (need[l.format] || 0) + (num(l.count) || 0); }));
+  const ready = Object.fromEntries(finishedStock(lots, settings).map((p) => [p.format, p.total]));
+  return Object.entries(need).map(([format, n]) => ({ format, need: n, ready: ready[format] || 0, short: Math.max(0, n - (ready[format] || 0)) }));
+}
+
+export const orderValue = (o) => (o.lines || []).reduce((a, l) => a + (num(l.count) || 0) * (num(l.priceEach) || 0), 0);
+
+export const rowToJuiceOrder = (r) => ({
+  id: r.id, kind: r.kind, customer: r.customer || "", channel: r.channel || "wholesale", orderDate: r.order_date, dueDate: r.due_date,
+  lines: r.lines || [], status: r.status || "open", repeatWeekly: !!r.repeat_weekly, allocations: r.allocations || [],
+  cash: r.cash, card: r.card, floatAmount: r.float_amount, xeroInvoiceId: r.xero_invoice_id || null, notes: r.notes || "", createdBy: r.created_by || "", createdAt: r.created_at,
+});
+export const juiceOrderToRow = (o) => ({
+  kind: o.kind || "order", customer: o.customer || null, channel: o.channel || null, order_date: o.orderDate, due_date: o.dueDate || null,
+  lines: o.lines || [], status: o.status || "open", repeat_weekly: !!o.repeatWeekly, allocations: o.allocations || [],
+  cash: num(o.cash), card: num(o.card), float_amount: num(o.floatAmount), xero_invoice_id: o.xeroInvoiceId || null, notes: o.notes || null, created_by: o.createdBy || null,
+});
+
+// ─── Spray diary ────────────────────────────────────────────────────────────
+export const rowToSpray = (r) => ({
+  id: r.id, date: r.spray_date, block: r.block || "", product: r.product, rate: r.rate || "", waterL: r.water_l, withholdingDays: r.withholding_days,
+  reason: r.reason || "", appliedBy: r.applied_by || "", notes: r.notes || "",
+});
+export const sprayToRow = (s) => ({
+  spray_date: s.date, block: s.block || null, product: s.product, rate: s.rate || null, water_l: num(s.waterL),
+  withholding_days: s.withholdingDays === "" || s.withholdingDays == null ? null : Math.round(Number(s.withholdingDays)), reason: s.reason || null, applied_by: s.appliedBy || null, notes: s.notes || null,
+});
+
+const addDaysIso = (iso, n) => {
+  const d = new Date(`${iso}T12:00:00`);
+  d.setDate(d.getDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+export const safeToPickFrom = (spray) => (spray.withholdingDays ? addDaysIso(spray.date, spray.withholdingDays) : spray.date);
+
+// Sprays still inside their withholding period on `date` for `block`
+// (blank block on a spray = whole orchard).
+export function withholdingClashes(sprays, block, date) {
+  const b = String(block || "").trim().toLowerCase();
+  return sprays.filter((s) => {
+    if (!s.withholdingDays) return false;
+    const sb = String(s.block || "").trim().toLowerCase();
+    if (sb && b && sb !== b) return false;
+    if (sb && !b) return false;
+    return s.date <= date && date < safeToPickFrom(s);
+  });
+}
