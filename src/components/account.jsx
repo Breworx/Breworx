@@ -175,7 +175,7 @@ export function EmailConfirmedScreen({ onContinue }) {
               marginBottom: 14,
             }}
           >
-            <BrandMark juice={pp} size={pp ? 72 : 50} />
+            <BrandMark juice={pp} size={50} />
           </div>
           <span
             style={{
@@ -340,7 +340,7 @@ export function AuthScreen({ inviteToken }) {
               marginBottom: 14,
             }}
           >
-            <BrandMark juice={pp} size={pp ? 72 : 50} />
+            <BrandMark juice={pp} size={50} />
           </div>
           <span
             style={{
