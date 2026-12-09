@@ -6,7 +6,7 @@ import { uid } from "../lib/production";
 import { today } from "../lib/utils";
 import {
   DISPATCH_CHANNELS, channelLabel, defaultPrice, dispatchLitres, dispatchValue, fillLitres, fillPass, financeByMonth, intakeUse, juiceSettings,
-  lotMoney, lotSummary, money, nextCode, pasteurisePass, traceIntake,
+  lotMoney, lotSummary, money, nextCode, pasteurisePass, traceIntake, packFor, isBulk, PACK_KINDS, PACK_COST_PARTS, packCostTotal,
 } from "../lib/juice";
 import { monthLabelFromKey } from "../lib/excise";
 
@@ -209,7 +209,10 @@ function LotDetail({ lot, intakes, lots, settings, userName, onSaveLot, onDelete
   const save = (patch) => onSaveLot({ ...lot, ...patch });
   const [p, setP] = useState({ date: today(), time: nowTime(), tempC: "", holdSecs: String(s.pasteuriseHoldSecs), by: userName || "", correctiveAction: "" });
   const [f, setF] = useState({ date: today(), format: s.formats[0], count: "", fillTempC: "", by: userName || "", correctiveAction: "" });
-  const [dx, setDx] = useState(() => ({ date: today(), channel: "cider", customer: "", format: s.formats[s.formats.length - 1], count: "", priceEach: String(defaultPrice(settings, "cider", s.formats[s.formats.length - 1]) ?? ""), notes: "" }));
+  const [dx, setDx] = useState(() => {
+    const fmt = (s.packs.find((p) => p.kind === "bulk") || s.packs[s.packs.length - 1] || {}).name || "";
+    return { date: today(), channel: "cider", customer: "", format: fmt, count: "", priceEach: String(defaultPrice(settings, "cider", fmt) ?? ""), notes: "" };
+  });
   const setDxPriced = (patch) => setDx((x) => {
     const next = { ...x, ...patch };
     if (patch.channel != null || patch.format != null) next.priceEach = String(defaultPrice(settings, next.channel, next.format) ?? "");
@@ -224,12 +227,14 @@ function LotDetail({ lot, intakes, lots, settings, userName, onSaveLot, onDelete
   };
   const addF = async () => {
     if (!(Number(f.count) > 0) || fPass == null || (fPass === false && !f.correctiveAction.trim())) return;
-    await save({ fills: [...lot.fills, { ...f, id: uid(), pass: fPass, litres: fillLitres(f) }] });
+    const litresEach = packFor(settings, f.format)?.sizeL ?? null;
+    await save({ fills: [...lot.fills, { ...f, id: uid(), pass: fPass, litresEach, litres: fillLitres({ ...f, litresEach }) }] });
     setF((x) => ({ ...x, count: "", fillTempC: "", correctiveAction: "" }));
   };
   const addD = async () => {
     if (!(Number(dx.count) > 0) || !dx.customer.trim()) return;
-    await save({ dispatches: [...lot.dispatches, { ...dx, id: uid(), litres: fillLitres({ format: dx.format, count: dx.count }) }] });
+    const litresEach = packFor(settings, dx.format)?.sizeL ?? null;
+    await save({ dispatches: [...lot.dispatches, { ...dx, id: uid(), litresEach, litres: fillLitres({ format: dx.format, count: dx.count, litresEach }) }] });
     setDx((x) => ({ ...x, customer: "", count: "", notes: "" }));
   };
   const remove = (key, id) => save({ [key]: lot[key].filter((x) => x.id !== id) });
@@ -282,7 +287,7 @@ function LotDetail({ lot, intakes, lots, settings, userName, onSaveLot, onDelete
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 8, marginTop: 8 }}>
             <TextField label="Date" type="date" value={f.date} onChange={(v) => setF({ ...f, date: v })} />
             <SelectField label="Pack" value={f.format} onChange={(v) => setF({ ...f, format: v })} options={s.formats} />
-            <NumberField label={/bulk/i.test(f.format) ? "Litres" : "How many"} value={f.count} onChange={(v) => setF({ ...f, count: v })} />
+            <NumberField label={isBulk(settings, f.format) ? "Litres" : "How many"} value={f.count} onChange={(v) => setF({ ...f, count: v })} />
             <NumberField label="Fill temp" value={f.fillTempC} onChange={(v) => setF({ ...f, fillTempC: v })} suffix="°C" step="0.1" />
           </div>
           <div style={{ ...grid2, marginTop: 8 }}>
@@ -323,12 +328,12 @@ function LotDetail({ lot, intakes, lots, settings, userName, onSaveLot, onDelete
             <SelectField label="Went to" value={channelLabel(dx.channel)} onChange={(v) => setDxPriced({ channel: (DISPATCH_CHANNELS.find(([, l]) => l === v) || ["other"])[0] })} options={DISPATCH_CHANNELS.map(([, label]) => label)} />
             <TextField label={dx.channel === "market" ? "Which market" : "Customer (as in Xero)"} value={dx.customer} onChange={(v) => setDx({ ...dx, customer: v })} />
             <SelectField label="Pack" value={dx.format} onChange={(v) => setDxPriced({ format: v })} options={s.formats} />
-            <NumberField label={/bulk/i.test(dx.format) ? "Litres" : "How many"} value={dx.count} onChange={(v) => setDx({ ...dx, count: v })} />
-            <NumberField label={/bulk/i.test(dx.format) ? "Price per litre ex GST" : "Price each ex GST"} value={dx.priceEach} onChange={(v) => setDx({ ...dx, priceEach: v })} suffix="$" />
+            <NumberField label={isBulk(settings, dx.format) ? "Litres" : "How many"} value={dx.count} onChange={(v) => setDx({ ...dx, count: v })} />
+            <NumberField label={isBulk(settings, dx.format) ? "Price per litre ex GST" : "Price each ex GST"} value={dx.priceEach} onChange={(v) => setDx({ ...dx, priceEach: v })} suffix="$" />
             <TextField label="Notes" value={dx.notes} onChange={(v) => setDx({ ...dx, notes: v })} />
           </div>
           <div style={{ ...ciderNote, marginTop: 6 }}>
-            {Number(dx.count) > 0 && <>{r1(fillLitres({ format: dx.format, count: dx.count }))} L · {money((Number(dx.count) || 0) * (Number(dx.priceEach) || 0))} ex GST. </>}
+            {Number(dx.count) > 0 && <>{r1(fillLitres({ format: dx.format, count: dx.count, litresEach: packFor(settings, dx.format)?.sizeL }))} L · {money((Number(dx.count) || 0) * (Number(dx.priceEach) || 0))} ex GST. </>}
             For market or gate sales, one line per market day is enough.
           </div>
           <button type="button" onClick={addD} style={{ ...ciderBtn2, marginTop: 8 }}>Record dispatch</button>
@@ -440,27 +445,92 @@ function TraceTab({ intakes, lots, settings, companyName, userName, onSaveMockRe
   );
 }
 
-// ─── Limits, pack costs & prices ────────────────────────────────────────────
+// ─── Settings: limits, packs, costs & prices ────────────────────────────────
+const newPack = (kind) => ({
+  id: uid(),
+  name: kind === "bag" ? "New bag" : kind === "bulk" ? "Bulk (L)" : "New bottle",
+  kind,
+  sizeL: kind === "bag" ? 3 : 1,
+  costs: {},
+});
+
+function PackCard({ pack, prices, onChange, onPrice, onRemove }) {
+  const parts = PACK_COST_PARTS[pack.kind] || PACK_COST_PARTS.bottle;
+  const bulk = pack.kind === "bulk";
+  const ml = pack.sizeL != null && pack.sizeL < 1;
+  const [unit, setUnit] = useState(ml ? "mL" : "L");
+  const sizeShown = pack.sizeL == null || pack.sizeL === "" ? "" : String(unit === "mL" ? Math.round(pack.sizeL * 1000) : pack.sizeL);
+  const setSize = (v) => onChange({ ...pack, sizeL: v === "" ? "" : Number(v) / (unit === "mL" ? 1000 : 1) });
+  const total = packCostTotal(pack);
+  return (
+    <div style={{ border: "1px solid #DDE0C8", borderRadius: 6, padding: 12, marginBottom: 10, background: "#FCFBF6" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+        <b style={{ fontSize: 13.5, color: "#2A3324" }}>{pack.name || "Unnamed pack"}</b>
+        <button type="button" onClick={onRemove} aria-label="Remove pack" style={binBtn}><Trash2 size={15} /></button>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: bulk ? "1fr 1fr" : "1.4fr 1fr 0.8fr 0.7fr", gap: 8 }}>
+        <TextField label="Name (shows on lots & invoices)" value={pack.name} onChange={(v) => onChange({ ...pack, name: v })} />
+        <SelectField label="Type" value={(PACK_KINDS.find(([k]) => k === pack.kind) || PACK_KINDS[0])[1]} onChange={(v) => onChange({ ...pack, kind: (PACK_KINDS.find(([, l]) => l === v) || PACK_KINDS[0])[0], ...(v.startsWith("Bulk") ? { sizeL: 1 } : {}) })} options={PACK_KINDS.map(([, l]) => l)} />
+        {!bulk && <NumberField label="Size" value={sizeShown} onChange={setSize} />}
+        {!bulk && <SelectField label="Unit" value={unit} onChange={setUnit} options={["mL", "L"]} />}
+      </div>
+      <div style={{ ...ciderHead, margin: "12px 0 6px" }}>{bulk ? "Cost per litre (ex GST)" : "Cost of one empty pack (ex GST)"}</div>
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${parts.length}, 1fr)`, gap: 8 }}>
+        {parts.map(([k, l]) => (
+          <NumberField key={k} label={l} value={pack.costs?.[k] ?? ""} onChange={(v) => onChange({ ...pack, costs: { ...(pack.costs || {}), [k]: v } })} suffix="$" />
+        ))}
+      </div>
+      <div style={{ ...ciderNote, marginTop: 6 }}>Pack cost: <b>{money(total)}</b>{!bulk && pack.sizeL > 0 ? ` · ${money(total / pack.sizeL)} per litre of juice` : ""}</div>
+      <div style={{ ...ciderHead, margin: "12px 0 6px" }}>{bulk ? "Selling price per litre (ex GST)" : "Selling price each (ex GST)"}</div>
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${DISPATCH_CHANNELS.length}, 1fr)`, gap: 8 }}>
+        {DISPATCH_CHANNELS.map(([c, l]) => (
+          <NumberField key={c} label={l} value={prices?.[c]?.[pack.name] ?? ""} onChange={(v) => onPrice(c, v)} suffix="$" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function LimitsTab({ settings, onSaveSettings, isOwner }) {
   const s = juiceSettings(settings);
-  const strMap = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, v == null ? "" : String(v)]));
-  const [d, setD] = useState({
-    pasteuriseTempC: String(s.pasteuriseTempC), pasteuriseHoldSecs: String(s.pasteuriseHoldSecs), hotFillMinC: String(s.hotFillMinC), formats: s.formats.join(", "),
-    packCosts: strMap(s.packCosts),
-    prices: Object.fromEntries(DISPATCH_CHANNELS.map(([c]) => [c, strMap(s.prices?.[c])])),
+  const [d, setD] = useState(() => ({
+    pasteuriseTempC: String(s.pasteuriseTempC), pasteuriseHoldSecs: String(s.pasteuriseHoldSecs), hotFillMinC: String(s.hotFillMinC),
+    packs: s.packs.map((p) => ({ ...p, costs: { ...(p.costs || {}) } })),
+    prices: Object.fromEntries(DISPATCH_CHANNELS.map(([c]) => [c, { ...(s.prices?.[c] || {}) }])),
+  }));
+  const [error, setError] = useState("");
+  const setPack = (i, next) => setD((x) => {
+    const old = x.packs[i];
+    const packs = x.packs.map((p, k) => (k === i ? next : p));
+    // Keep prices attached when a pack is renamed.
+    let prices = x.prices;
+    if (old.name !== next.name) {
+      prices = Object.fromEntries(Object.entries(x.prices).map(([c, m]) => {
+        const { [old.name]: v, ...rest } = m || {};
+        return [c, v != null ? { ...rest, [next.name]: v } : rest];
+      }));
+    }
+    return { ...x, packs, prices };
   });
-  const formats = d.formats.split(",").map((x) => x.trim()).filter(Boolean);
-  const numMap = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== "" && Number.isFinite(Number(v))).map(([k, v]) => [k, Number(v)]));
-  const save = () => onSaveSettings({
-    pasteuriseTempC: Number(d.pasteuriseTempC) || s.pasteuriseTempC,
-    pasteuriseHoldSecs: Number(d.pasteuriseHoldSecs) || s.pasteuriseHoldSecs,
-    hotFillMinC: Number(d.hotFillMinC) || s.hotFillMinC,
-    formats,
-    packCosts: numMap(d.packCosts),
-    prices: Object.fromEntries(Object.entries(d.prices).map(([c, m]) => [c, numMap(m)])),
-  });
-  const cell = { fontSize: 12, color: "#5C6B54", padding: "4px 6px", textAlign: "left" };
-  const inp = { width: 78, boxSizing: "border-box", background: "#F5F1E4", border: "1px solid #DDE0C8", borderRadius: 4, padding: "6px 6px", fontSize: 13 };
+  const setPrice = (c, name, v) => setD((x) => ({ ...x, prices: { ...x.prices, [c]: { ...(x.prices[c] || {}), [name]: v } } }));
+  const cleanNum = (v) => (v === "" || v == null || !Number.isFinite(Number(v)) ? undefined : Number(v));
+  const save = () => {
+    const names = d.packs.map((p) => p.name.trim());
+    if (names.some((n) => !n)) return setError("Every pack needs a name.");
+    if (new Set(names).size !== names.length) return setError("Two packs have the same name — give each one its own.");
+    if (d.packs.some((p) => p.kind !== "bulk" && !(Number(p.sizeL) > 0))) return setError("Every bottle and bag needs a size.");
+    setError("");
+    onSaveSettings({
+      pasteuriseTempC: Number(d.pasteuriseTempC) || s.pasteuriseTempC,
+      pasteuriseHoldSecs: Number(d.pasteuriseHoldSecs) || s.pasteuriseHoldSecs,
+      hotFillMinC: Number(d.hotFillMinC) || s.hotFillMinC,
+      packs: d.packs.map((p) => ({
+        id: p.id, name: p.name.trim(), kind: p.kind, sizeL: p.kind === "bulk" ? 1 : Number(p.sizeL),
+        costs: Object.fromEntries(Object.entries(p.costs || {}).map(([k, v]) => [k, cleanNum(v)]).filter(([, v]) => v != null)),
+      })),
+      prices: Object.fromEntries(Object.entries(d.prices).map(([c, m]) => [c, Object.fromEntries(Object.entries(m || {}).filter(([n]) => names.includes(n)).map(([n, v]) => [n, cleanNum(v)]).filter(([, v]) => v != null))])),
+    });
+  };
   return (
     <>
       <div style={ciderCard}>
@@ -473,30 +543,21 @@ function LimitsTab({ settings, onSaveSettings, isOwner }) {
           <NumberField label="Hold for at least" value={d.pasteuriseHoldSecs} onChange={(v) => setD({ ...d, pasteuriseHoldSecs: v })} suffix="s" />
           <NumberField label="Fill at least" value={d.hotFillMinC} onChange={(v) => setD({ ...d, hotFillMinC: v })} suffix="°C" />
         </div>
-        <div style={{ marginTop: 10 }}>
-          <TextField label="Pack sizes (comma separated, e.g. 1L bottle, 3L bag, Bulk (L))" value={d.formats} onChange={(v) => setD({ ...d, formats: v })} />
-        </div>
       </div>
       <div style={ciderCard}>
-        <div style={ciderHead}>Pack costs & prices (ex GST)</div>
-        <div style={{ ...ciderNote, marginBottom: 8 }}>Pack cost is the empty bottle, cap and label (or bag) for one pack. Prices fill in automatically when you record a dispatch, and can be changed each time. For Bulk, enter per litre.</div>
-        <div style={{ overflowX: "auto" }}>
-          <table style={{ borderCollapse: "collapse" }}>
-            <thead><tr><th style={cell}>Pack</th><th style={cell}>Pack cost</th>{DISPATCH_CHANNELS.map(([c, l]) => <th key={c} style={cell}>{l}</th>)}</tr></thead>
-            <tbody>
-              {formats.map((f) => (
-                <tr key={f}>
-                  <td style={{ ...cell, color: "#2A3324" }}>{f}</td>
-                  <td style={cell}><input type="number" inputMode="decimal" style={inp} value={d.packCosts[f] ?? ""} onChange={(e) => setD({ ...d, packCosts: { ...d.packCosts, [f]: e.target.value } })} /></td>
-                  {DISPATCH_CHANNELS.map(([c]) => (
-                    <td key={c} style={cell}><input type="number" inputMode="decimal" style={inp} value={d.prices[c]?.[f] ?? ""} onChange={(e) => setD({ ...d, prices: { ...d.prices, [c]: { ...d.prices[c], [f]: e.target.value } } })} /></td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div style={ciderHead}>Bottles, bags & bulk</div>
+        <div style={{ ...ciderNote, marginBottom: 10 }}>Add every size you fill. Costs and prices are ex GST. Pack costs feed into each lot's cost per litre, and prices fill in when you record a dispatch (you can still change them each time).</div>
+        {d.packs.map((p, i) => (
+          <PackCard key={p.id} pack={p} prices={d.prices} onChange={(next) => setPack(i, next)} onPrice={(c, v) => setPrice(c, p.name, v)} onRemove={() => setD((x) => ({ ...x, packs: x.packs.filter((_, k) => k !== i) }))} />
+        ))}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button type="button" onClick={() => setD((x) => ({ ...x, packs: [...x.packs, newPack("bottle")] }))} style={ciderBtn2}>+ Add bottle size</button>
+          <button type="button" onClick={() => setD((x) => ({ ...x, packs: [...x.packs, newPack("bag")] }))} style={ciderBtn2}>+ Add bag size</button>
+          {!d.packs.some((p) => p.kind === "bulk") && <button type="button" onClick={() => setD((x) => ({ ...x, packs: [...x.packs, newPack("bulk")] }))} style={ciderBtn2}>+ Add bulk</button>}
         </div>
+        <div style={{ ...ciderNote, marginTop: 8 }}>Removing a size here doesn't change lots already filled in it.</div>
       </div>
+      {error && <div style={{ ...ciderWarn, marginBottom: 10 }}>{error}</div>}
       <button type="button" onClick={save} disabled={!isOwner} style={{ ...ciderBtn, width: "100%", opacity: isOwner ? 1 : 0.5, marginBottom: 14 }}>Save settings</button>
       {!isOwner && <div style={{ ...ciderNote, marginBottom: 14 }}>Only the owner can change these.</div>}
     </>
