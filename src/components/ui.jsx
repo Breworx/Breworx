@@ -35,28 +35,42 @@ export function BreworxMark({ size = 24 }) {
   );
 }
 
-// Pick & Press: a red apple stamp with "P&P", a gold ampersand and a leaf.
+// Pick & Press: a juicy apple in the same style as the Brewpoint tank —
+// outline, liquid fill with a glass highlight, and the gold "point" marker.
+const PP_APPLE_PATH = "M19 13.4 C15.6 10.9 8 11.4 8 20.6 C8 28.6 12.6 34.4 15.9 34.4 C17.4 34.4 17.9 33.7 19 33.7 C20.1 33.7 20.6 34.4 22.1 34.4 C25.4 34.4 30 28.6 30 20.6 C30 11.4 22.4 10.9 19 13.4 Z";
 export function PickPressMark({ size = 24 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 40 40" fill="none" aria-hidden="true">
       <defs>
-        <radialGradient id="pp-red" cx="0.38" cy="0.32" r="0.75">
-          <stop offset="0" stopColor="#D9473A" />
-          <stop offset="0.7" stopColor="#B02F28" />
-          <stop offset="1" stopColor="#8A2121" />
-        </radialGradient>
-        <linearGradient id="pp-leaf" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#9AD362" />
-          <stop offset="1" stopColor="#4F8A31" />
+        <clipPath id="pp-apple-clip">
+          <path d={PP_APPLE_PATH} />
+        </clipPath>
+        <linearGradient id="pp-juice-grad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#F2C45A" />
+          <stop offset="100%" stopColor="#D98A2B" />
+        </linearGradient>
+        <linearGradient id="pp-marker-grad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#E8BE63" />
+          <stop offset="100%" stopColor="#D4A24C" />
+        </linearGradient>
+        <linearGradient id="pp-leaf-grad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#8CCB55" />
+          <stop offset="100%" stopColor="#4A7D2E" />
         </linearGradient>
       </defs>
-      <circle cx="20" cy="20" r="19.2" fill="url(#pp-red)" />
-      <circle cx="20" cy="20" r="16.6" fill="none" stroke="#F5EBD3" strokeWidth="0.9" strokeDasharray="1.3 1.5" />
-      <text x="20" y="25.4" textAnchor="middle" fontFamily="Georgia, 'DejaVu Serif', 'Times New Roman', serif" fontWeight="bold" fontSize="12.5" fill="#F5EBD3">
-        P<tspan fill="#E9B44C">&amp;</tspan>P
-      </text>
-      <path d="M20.2 13.4 C20 11.4 20.7 9.8 21.9 8.8" stroke="#F5EBD3" strokeWidth="1.1" strokeLinecap="round" fill="none" />
-      <path d="M21.2 10.6 C23 7.6 27 7.4 29.2 8.6 C27.7 11.4 24.4 12 21.2 10.6 Z" fill="url(#pp-leaf)" />
+      <g clipPath="url(#pp-apple-clip)">
+        <path d="M6 21 Q9.5 19.2 13 21 T20 21 T27 21 T34 21 V36 H6 Z" fill="url(#pp-juice-grad)" opacity="0.92" />
+        <circle cx="14" cy="27" r="1" fill="#FFF6DD" opacity="0.7" />
+        <circle cx="23.5" cy="25" r="0.75" fill="#FFF6DD" opacity="0.7" />
+        <circle cx="19" cy="30.5" r="0.6" fill="#FFF6DD" opacity="0.6" />
+        <rect x="11.2" y="14" width="2.4" height="15" rx="1.2" fill="#FFFFFF" opacity="0.3" transform="rotate(12 12.4 21)" />
+      </g>
+      <path d={PP_APPLE_PATH} stroke="#C8372D" strokeWidth="2.1" strokeLinejoin="round" />
+      <path d="M19 13.2 C18.8 10.6 19.4 8.6 20.8 7" stroke="#6B4A2B" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M20.2 9.6 C21.6 6.4 25.4 5.8 27.6 6.8 C26.4 9.8 23 10.8 20.2 9.6 Z" fill="url(#pp-leaf-grad)" />
+      <line x1="28.4" y1="16.2" x2="34" y2="10.6" stroke="url(#pp-marker-grad)" strokeWidth="1.7" strokeLinecap="round" />
+      <circle cx="34" cy="10.6" r="2.6" fill="url(#pp-marker-grad)" />
+      <circle cx="34" cy="10.6" r="5.4" stroke="#D4A24C" strokeWidth="1" opacity="0.4" />
     </svg>
   );
 }
