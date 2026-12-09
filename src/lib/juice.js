@@ -8,18 +8,62 @@
 // MPI's Food Notice for national programme businesses gives 75°C for 15
 // seconds (or an equivalent time/temperature) for pasteurised juice. These
 // are only defaults: the business sets its own limits in Juicing settings.
+// A pack is one bottle, bag or bulk unit she sells juice in. Costs are for
+// one empty pack, ex GST, split so she can see where the money goes.
+export const PACK_KINDS = [["bottle", "Bottle"], ["bag", "Bag / bag-in-box"], ["bulk", "Bulk (per litre)"]];
+export const PACK_COST_PARTS = {
+  bottle: [["container", "Bottle"], ["closure", "Cap / lid"], ["label", "Label"], ["other", "Other (sleeve, carton share…)"]],
+  bag: [["container", "Bag / box"], ["closure", "Tap"], ["label", "Label"], ["other", "Other"]],
+  bulk: [["container", "Container / IBC hire (per L)"], ["other", "Other (per L)"]],
+};
+export const packCostTotal = (pack) => Object.values(pack?.costs || {}).reduce((a, v) => a + (Number(v) || 0), 0);
+
+export const DEFAULT_PACKS = [
+  { id: "p1", name: "1L bottle", kind: "bottle", sizeL: 1, costs: {} },
+  { id: "p2", name: "3L bag", kind: "bag", sizeL: 3, costs: {} },
+  { id: "p3", name: "5L bag", kind: "bag", sizeL: 5, costs: {} },
+  { id: "p4", name: "Bulk (L)", kind: "bulk", sizeL: 1, costs: {} },
+];
+
+// MPI's Food Notice for national programme businesses gives 75°C for 15
+// seconds (or an equivalent time/temperature) for pasteurised juice. These
+// are only defaults: the business sets its own limits in Juicing settings.
 export const DEFAULT_JUICE_SETTINGS = {
   pasteuriseTempC: 75,
   pasteuriseHoldSecs: 15,
   hotFillMinC: 75,
-  formats: ["1L bottle", "3L bag", "5L bag", "Bulk (L)"],
-  // Cost of the empty pack (bottle + cap + label, or bag) per format, ex GST.
-  packCosts: {},
-  // Default selling price per pack, by channel then format, ex GST.
+  packs: DEFAULT_PACKS,
+  // Default selling price per pack, by channel then pack name, ex GST.
   prices: {},
 };
 
-export const juiceSettings = (s) => ({ ...DEFAULT_JUICE_SETTINGS, ...(s || {}) });
+const sizeFromName = (name) => {
+  const m = String(name || "").match(/([\d.]+)\s*(ml|l)\b/i);
+  return m ? Number(m[1]) / (m[2].toLowerCase() === "ml" ? 1000 : 1) : 1;
+};
+
+// Settings with derived `formats` (pack names) and `packCosts` (name → cost
+// of one empty pack). Older settings that only had formats/packCosts are
+// turned into packs.
+export const juiceSettings = (raw) => {
+  const s = { ...DEFAULT_JUICE_SETTINGS, ...(raw || {}) };
+  let packs = Array.isArray(raw?.packs) && raw.packs.length ? raw.packs : null;
+  if (!packs && Array.isArray(raw?.formats) && raw.formats.length) {
+    packs = raw.formats.map((name, i) => ({
+      id: `legacy${i}`, name, kind: /bulk/i.test(name) ? "bulk" : /bag/i.test(name) ? "bag" : "bottle", sizeL: sizeFromName(name),
+      costs: raw.packCosts?.[name] != null ? { container: raw.packCosts[name] } : {},
+    }));
+  }
+  packs = packs || DEFAULT_PACKS;
+  return {
+    ...s,
+    packs,
+    formats: packs.map((p) => p.name),
+    packCosts: Object.fromEntries(packs.map((p) => [p.name, packCostTotal(p)])),
+  };
+};
+export const packFor = (settings, name) => juiceSettings(settings).packs.find((p) => p.name === name) || null;
+export const isBulk = (settings, name) => (packFor(settings, name)?.kind || (/bulk/i.test(name || "") ? "bulk" : "")) === "bulk";
 
 export const DISPATCH_CHANNELS = [
   ["cider", "Bulk to cider"],
@@ -120,7 +164,7 @@ export function lotPackCost(lot, settings) {
   return (lot.fills || []).reduce((a, f) => a + (num(f.count) || 0) * (num(s.packCosts?.[f.format]) || 0), 0);
 }
 
-export const dispatchLitres = (d) => (num(d.litres) != null && d.format == null ? num(d.litres) : fillLitres({ format: d.format, count: d.count }));
+export const dispatchLitres = (d) => (num(d.litres) != null && d.format == null ? num(d.litres) : fillLitres({ format: d.format, count: d.count, litresEach: d.litresEach }));
 export const dispatchValue = (d) => (num(d.count) || 0) * (num(d.priceEach) || 0);
 export const defaultPrice = (settings, channel, format) => num(juiceSettings(settings).prices?.[channel]?.[format]);
 
