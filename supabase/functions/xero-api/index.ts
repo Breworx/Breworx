@@ -11,6 +11,7 @@
 //   - "createInvoice" → creates a sales invoice (ACCREC) for a fulfilled sales order
 //   - "createDraftInvoice" → same, but left as a DRAFT to check in Xero first (the cider recharge).
 //                       A separate action so an older deployment refuses it instead of approving it.
+//   - "createDraftBill"  → a DRAFT supplier bill (ACCPAY), e.g. fruit bought in by a juice producer.
 //
 // Uses the same secrets as xero-callback:
 //   XERO_CLIENT_ID, XERO_CLIENT_SECRET
@@ -330,6 +331,48 @@ Deno.serve(async (req) => {
       if (!res.ok) return json({ error: "Xero rejected the invoice", detail: res.data }, 400);
 
       return json({ success: true, contactId: resolvedContactId, invoiceId: res.data.Invoices && res.data.Invoices[0] ? res.data.Invoices[0].InvoiceID : null });
+    }
+
+    if (action === "createDraftBill") {
+      const { supplierName, reference, dueDate, lineItems } = body;
+      if (!supplierName) return json({ error: "No supplier name" }, 400);
+      if (!lineItems || lineItems.length === 0) return json({ error: "No line items provided" }, 400);
+      let supplierId = null;
+      const whereClause = encodeURIComponent(`Name=="${String(supplierName).replace(/"/g, '\\"')}"`);
+      const search = await xeroFetch(`Contacts?where=${whereClause}`, accessToken, tenantId);
+      if (search.ok && search.data.Contacts && search.data.Contacts.length > 0) {
+        supplierId = search.data.Contacts[0].ContactID;
+      } else {
+        const create = await xeroFetch("Contacts", accessToken, tenantId, {
+          method: "PUT",
+          body: JSON.stringify({ Contacts: [{ Name: supplierName }] }),
+        });
+        if (create.ok && create.data.Contacts && create.data.Contacts.length > 0) supplierId = create.data.Contacts[0].ContactID;
+      }
+      if (!supplierId) return json({ error: "Could not find or create a Xero contact for this supplier" }, 400);
+      const billBody = {
+        Type: "ACCPAY",
+        Contact: { ContactID: supplierId },
+        Date: new Date().toISOString().slice(0, 10),
+        // Xero refuses a bill without a due date when the supplier has no default terms.
+        DueDate: dueDate || new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+        Status: "DRAFT",
+        LineAmountTypes: "Exclusive",
+        ...(reference ? { InvoiceNumber: reference } : {}),
+        LineItems: lineItems.map((l) => ({
+          Description: l.description,
+          Quantity: l.quantity,
+          UnitAmount: l.unitAmount,
+          TaxType: "INPUT2",
+          ...(l.accountCode ? { AccountCode: l.accountCode } : {}),
+        })),
+      };
+      const res = await xeroFetch("Invoices", accessToken, tenantId, {
+        method: "PUT",
+        body: JSON.stringify({ Invoices: [billBody] }),
+      });
+      if (!res.ok) return json({ error: "Xero rejected the bill", detail: res.data }, 400);
+      return json({ success: true, contactId: supplierId, billId: res.data.Invoices && res.data.Invoices[0] ? res.data.Invoices[0].InvoiceID : null });
     }
 
     return json({ error: `Unknown action: ${action}` }, 400);

@@ -1,0 +1,588 @@
+import { useMemo, useState } from "react";
+import { Trash2, AlertTriangle, CheckCircle2, Printer, Apple } from "lucide-react";
+import { Modal, NumberField, TextField, SelectField, EmptyState } from "./ui";
+import { ciderCard, ciderHead, ciderNote, ciderWarn, ciderBtn, ciderBtn2, grid2 } from "./cider";
+import { uid } from "../lib/production";
+import { today } from "../lib/utils";
+import {
+  DISPATCH_CHANNELS, channelLabel, defaultPrice, dispatchLitres, dispatchValue, fillLitres, fillPass, financeByMonth, intakeUse, juiceSettings,
+  lotMoney, lotSummary, money, nextCode, pasteurisePass, traceIntake,
+} from "../lib/juice";
+import { monthLabelFromKey } from "../lib/excise";
+
+const r1 = (v) => (v == null || !Number.isFinite(Number(v)) ? "—" : String(Math.round(Number(v) * 10) / 10));
+const nowTime = () => new Date().toTimeString().slice(0, 5);
+const row = { display: "flex", justifyContent: "space-between", gap: 8, borderTop: "1px solid #EEF0E2", padding: "8px 0", fontSize: 12.5, color: "#2A3324" };
+const sub = { display: "block", color: "#9BA88A", fontSize: 11.5 };
+const ok = { color: "#3E7A26", fontWeight: 600 };
+const bad = { color: "#B5502F", fontWeight: 600 };
+const binBtn = { background: "none", border: "none", color: "#9BA88A", cursor: "pointer" };
+
+function Check({ label, checked, onChange }) {
+  return (
+    <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, color: "#2A3324", cursor: "pointer" }}>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} style={{ width: 18, height: 18, accentColor: "#5C9A3C" }} />
+      {label}
+    </label>
+  );
+}
+
+function Tabs({ tabs, tab, setTab }) {
+  return (
+    <div style={{ display: "flex", border: "1px solid #DDE0C8", borderRadius: 5, overflow: "hidden", marginBottom: 14 }}>
+      {tabs.map(([k, label]) => (
+        <button key={k} type="button" onClick={() => setTab(k)} style={{ flex: 1, background: tab === k ? "#5C9A3C" : "#F5F1E4", border: "none", padding: "10px 4px", fontSize: 12.5, color: tab === k ? "#16191A" : "#5C6B54", cursor: "pointer" }}>{label}</button>
+      ))}
+    </div>
+  );
+}
+
+// ─── Fruit in ───────────────────────────────────────────────────────────────
+function FruitTab({ intakes, lots, userName, onSaveIntake, onDeleteIntake, onSendBill }) {
+  const blank = () => ({ date: today(), bought: false, supplier: "", cost: "", invoiceRef: "", source: "", block: "", variety: "", bins: "", kg: "", sorted: false, washed: false, notes: "", receivedBy: userName || "" });
+  const [sending, setSending] = useState(null);
+  const [d, setD] = useState(blank);
+  const set = (p) => setD((x) => ({ ...x, ...p }));
+  const canSave = (Number(d.bins) > 0 || Number(d.kg) > 0) && d.sorted && (!d.bought || d.supplier.trim());
+  const save = async () => {
+    if (!canSave) return;
+    const code = nextCode("F", d.date, intakes.map((i) => i.code));
+    const okSaved = await onSaveIntake({ ...d, code });
+    if (okSaved !== false) setD({ ...blank(), bought: d.bought, supplier: d.supplier, source: d.source, date: d.date, receivedBy: d.receivedBy });
+  };
+  return (
+    <>
+      <div style={ciderCard}>
+        <div style={ciderHead}>Fruit in</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", border: "1px solid #DDE0C8", borderRadius: 4, overflow: "hidden" }}>
+            {[[false, "Our own orchard"], [true, "Bought from a supplier"]].map(([b, label]) => (
+              <button key={label} type="button" onClick={() => set({ bought: b })} style={{ flex: 1, background: d.bought === b ? "#5C9A3C" : "#F5F1E4", border: "none", padding: 8, fontSize: 12.5, color: d.bought === b ? "#16191A" : "#5C6B54", cursor: "pointer" }}>{label}</button>
+            ))}
+          </div>
+          <div style={grid2}>
+            <TextField label="Date picked / received" type="date" value={d.date} onChange={(v) => set({ date: v })} />
+            {d.bought
+              ? <TextField label="Supplier (as in Xero)" value={d.supplier} onChange={(v) => set({ supplier: v })} />
+              : <TextField label="Orchard" value={d.source} onChange={(v) => set({ source: v })} />}
+          </div>
+          {d.bought && (
+            <div style={grid2}>
+              <TextField label="Where it was grown (orchard / region)" value={d.source} onChange={(v) => set({ source: v })} />
+              <NumberField label="Cost ex GST" value={d.cost} onChange={(v) => set({ cost: v })} suffix="$" />
+              <TextField label="Their invoice / docket no." value={d.invoiceRef} onChange={(v) => set({ invoiceRef: v })} />
+            </div>
+          )}
+          <div style={grid2}>
+            <TextField label="Block or row" value={d.block} onChange={(v) => set({ block: v })} />
+            <TextField label="Variety" value={d.variety} onChange={(v) => set({ variety: v })} />
+          </div>
+          <div style={grid2}>
+            <NumberField label="Bins" value={d.bins} onChange={(v) => set({ bins: v })} />
+            <NumberField label="Weight" value={d.kg} onChange={(v) => set({ kg: v })} suffix="kg" />
+          </div>
+          <Check label="Sorted: rotten, mouldy and damaged fruit removed" checked={d.sorted} onChange={(v) => set({ sorted: v })} />
+          <Check label="Washed before pressing" checked={d.washed} onChange={(v) => set({ washed: v })} />
+          <div style={grid2}>
+            <TextField label="Received by" value={d.receivedBy} onChange={(v) => set({ receivedBy: v })} />
+            <TextField label="Notes (condition, ground fruit, etc.)" value={d.notes} onChange={(v) => set({ notes: v })} />
+          </div>
+          <div style={ciderNote}>Enter bins, kg or both. Fruit has to be sorted before it's recorded, because rotten fruit is the main juice hazard (mould toxins aren't killed by heat).</div>
+          <button type="button" onClick={save} disabled={!canSave} style={{ ...ciderBtn, opacity: canSave ? 1 : 0.5 }}>Record fruit in</button>
+        </div>
+      </div>
+      <div style={ciderCard}>
+        <div style={ciderHead}>Recent fruit</div>
+        {intakes.length === 0 && <div style={ciderNote}>Nothing recorded yet.</div>}
+        {intakes.slice(0, 60).map((i) => {
+          const used = intakeUse(i.id, lots);
+          return (
+            <div key={i.id} style={row}>
+              <span>
+                <b>{i.code}</b> · {i.variety || "Fruit"}{i.bought ? ` · bought from ${i.supplier}` : ""}{i.source ? ` · ${i.source}` : ""}{i.block ? ` (${i.block})` : ""}{i.cost != null ? ` · ${money(i.cost)}` : ""}
+                <span style={sub}>
+                  {i.date}{i.bins != null ? ` · ${i.bins} bins` : ""}{i.kg != null ? ` · ${i.kg} kg` : ""} · {i.sorted ? "sorted" : "NOT sorted"}{i.washed ? ", washed" : ""}{i.receivedBy ? ` · ${i.receivedBy}` : ""}
+                  {used.length ? ` · pressed into ${used.join(", ")}` : " · not pressed yet"}
+                </span>
+              </span>
+              <span style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
+                {i.bought && i.cost > 0 && onSendBill && (i.xeroBillId
+                  ? <span style={{ fontSize: 11, color: "#3E7A26" }}>Bill in Xero</span>
+                  : <button type="button" disabled={sending === i.id} onClick={async () => { setSending(i.id); await onSendBill(i); setSending(null); }} style={{ ...ciderBtn2, padding: "4px 8px", fontSize: 11.5 }}>{sending === i.id ? "Sending…" : "Bill to Xero"}</button>)}
+                {!used.length && !i.xeroBillId && <button type="button" onClick={() => onDeleteIntake(i.id)} aria-label="Delete" style={binBtn}><Trash2 size={14} /></button>}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+// ─── Press a new lot ────────────────────────────────────────────────────────
+function NewLotCard({ intakes, lots, userName, onSaveLot }) {
+  const [d, setD] = useState({ pressDate: today(), product: "Apple juice", litres: "", brix: "", ph: "", picked: {} });
+  const set = (p) => setD((x) => ({ ...x, ...p }));
+  const recent = intakes.slice(0, 40);
+  const picked = recent.filter((i) => d.picked[i.id]);
+  const canSave = picked.length > 0 && Number(d.litres) > 0;
+  const save = async () => {
+    if (!canSave) return;
+    const lot = {
+      lotNumber: nextCode("J", d.pressDate, lots.map((l) => l.lotNumber)),
+      pressDate: d.pressDate,
+      product: d.product.trim(),
+      litres: d.litres,
+      brix: d.brix,
+      ph: d.ph,
+      intakes: picked.map((i) => ({ id: i.id, code: i.code, variety: i.variety, source: i.source, block: i.block, date: i.date })),
+      createdBy: userName || "",
+    };
+    const okSaved = await onSaveLot(lot);
+    if (okSaved !== false) set({ litres: "", brix: "", ph: "", picked: {} });
+  };
+  return (
+    <div style={ciderCard}>
+      <div style={ciderHead}>Press a new juice lot</div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={grid2}>
+          <TextField label="Press date" type="date" value={d.pressDate} onChange={(v) => set({ pressDate: v })} />
+          <TextField label="Product" value={d.product} onChange={(v) => set({ product: v })} />
+        </div>
+        <div>
+          <div style={{ fontSize: 11, letterSpacing: "0.06em", textTransform: "uppercase", color: "#5C6B54", marginBottom: 6 }}>Fruit pressed (tick every intake that went in)</div>
+          {recent.length === 0 && <div style={ciderNote}>Record fruit in first.</div>}
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 220, overflowY: "auto" }}>
+            {recent.map((i) => (
+              <Check key={i.id} checked={!!d.picked[i.id]} onChange={(v) => set({ picked: { ...d.picked, [i.id]: v } })}
+                label={`${i.code} · ${i.variety || "Fruit"}${i.source ? ` · ${i.source}` : ""} · ${i.date}`} />
+            ))}
+          </div>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+          <NumberField label="Juice" value={d.litres} onChange={(v) => set({ litres: v })} suffix="L" />
+          <NumberField label="Brix" value={d.brix} onChange={(v) => set({ brix: v })} step="0.1" />
+          <NumberField label="pH" value={d.ph} onChange={(v) => set({ ph: v })} step="0.01" />
+        </div>
+        {Number(d.ph) > 4.2 && <div style={ciderWarn}>pH {d.ph} is high for apple juice. Low-acid juice needs more care to keep safe, so check this before filling.</div>}
+        <button type="button" onClick={save} disabled={!canSave} style={{ ...ciderBtn, opacity: canSave ? 1 : 0.5 }}>Create lot</button>
+      </div>
+    </div>
+  );
+}
+
+function StageChip({ s }) {
+  const colours = { Pressed: "#E9E4CF", Pasteurised: "#F3E3B5", Filled: "#D9E8C6", Dispatched: "#C9DDB3", Closed: "#E2E2DC" };
+  return <span style={{ background: colours[s.stage] || "#EEE", borderRadius: 10, padding: "2px 8px", fontSize: 11, color: "#2A3324", whiteSpace: "nowrap" }}>{s.stage}{s.needsAction ? " ⚠" : ""}</span>;
+}
+
+function LotsTab({ intakes, lots, settings, userName, onSaveLot, onOpenLot }) {
+  return (
+    <>
+      <NewLotCard intakes={intakes} lots={lots} userName={userName} onSaveLot={onSaveLot} />
+      <div style={ciderCard}>
+        <div style={ciderHead}>Juice lots</div>
+        {lots.length === 0 && <div style={ciderNote}>No lots yet.</div>}
+        {lots.map((l) => {
+          const s = lotSummary(l, settings);
+          return (
+            <button key={l.id} type="button" onClick={() => onOpenLot(l.id)} style={{ ...row, width: "100%", background: "none", border: "none", borderTop: "1px solid #EEF0E2", textAlign: "left", cursor: "pointer", alignItems: "center" }}>
+              <span>
+                <b>{l.lotNumber}</b> · {l.product || "Juice"}
+                <span style={sub}>{l.pressDate} · {r1(l.litres)} L pressed · {r1(s.filledL)} L filled · {r1(s.onHandL)} L on hand</span>
+              </span>
+              <StageChip s={s} />
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+// ─── One lot: pasteurise → fill → dispatch ──────────────────────────────────
+function LotDetail({ lot, intakes, lots, settings, userName, onSaveLot, onDeleteLot, onClose, onInvoiceDispatch, showMoney }) {
+  const lm = lotMoney(lot, intakes, lots, settings);
+  const [invoicing, setInvoicing] = useState(null);
+  const s = juiceSettings(settings);
+  const sum = lotSummary(lot, settings);
+  const save = (patch) => onSaveLot({ ...lot, ...patch });
+  const [p, setP] = useState({ date: today(), time: nowTime(), tempC: "", holdSecs: String(s.pasteuriseHoldSecs), by: userName || "", correctiveAction: "" });
+  const [f, setF] = useState({ date: today(), format: s.formats[0], count: "", fillTempC: "", by: userName || "", correctiveAction: "" });
+  const [dx, setDx] = useState(() => ({ date: today(), channel: "cider", customer: "", format: s.formats[s.formats.length - 1], count: "", priceEach: String(defaultPrice(settings, "cider", s.formats[s.formats.length - 1]) ?? ""), notes: "" }));
+  const setDxPriced = (patch) => setDx((x) => {
+    const next = { ...x, ...patch };
+    if (patch.channel != null || patch.format != null) next.priceEach = String(defaultPrice(settings, next.channel, next.format) ?? "");
+    return next;
+  });
+  const pPass = pasteurisePass(p, settings);
+  const fPass = fillPass(f, settings);
+  const addP = async () => {
+    if (pPass == null || (pPass === false && !p.correctiveAction.trim())) return;
+    await save({ pasteurisation: [...lot.pasteurisation, { ...p, id: uid(), pass: pPass }] });
+    setP((x) => ({ ...x, time: nowTime(), tempC: "", correctiveAction: "" }));
+  };
+  const addF = async () => {
+    if (!(Number(f.count) > 0) || fPass == null || (fPass === false && !f.correctiveAction.trim())) return;
+    await save({ fills: [...lot.fills, { ...f, id: uid(), pass: fPass, litres: fillLitres(f) }] });
+    setF((x) => ({ ...x, count: "", fillTempC: "", correctiveAction: "" }));
+  };
+  const addD = async () => {
+    if (!(Number(dx.count) > 0) || !dx.customer.trim()) return;
+    await save({ dispatches: [...lot.dispatches, { ...dx, id: uid(), litres: fillLitres({ format: dx.format, count: dx.count }) }] });
+    setDx((x) => ({ ...x, customer: "", count: "", notes: "" }));
+  };
+  const remove = (key, id) => save({ [key]: lot[key].filter((x) => x.id !== id) });
+  const noPast = lot.pasteurisation.length === 0;
+  return (
+    <Modal title={`${lot.lotNumber} · ${lot.product || "Juice"}`} onClose={onClose} wide>
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={ciderNote}>
+          Pressed {lot.pressDate} · {r1(lot.litres)} L{lot.brix != null ? ` · ${lot.brix}°Bx` : ""}{lot.ph != null ? ` · pH ${lot.ph}` : ""} · {sum.stage}
+          <br />Fruit: {lot.intakes.map((i) => `${i.code} (${i.variety || "fruit"}${i.source ? `, ${i.source}` : ""}${i.block ? ` ${i.block}` : ""})`).join("; ") || "—"}
+        </div>
+
+        <div style={{ ...ciderCard, marginBottom: 0 }}>
+          <div style={ciderHead}>1 · Pasteurise (limit {s.pasteuriseTempC}°C for {s.pasteuriseHoldSecs}s)</div>
+          {lot.pasteurisation.map((x) => (
+            <div key={x.id} style={row}>
+              <span>
+                {x.date} {x.time} · {x.tempC}°C held {x.holdSecs}s · <span style={x.pass ? ok : bad}>{x.pass ? "OK" : "Below limit"}</span>
+                <span style={sub}>{x.by}{x.correctiveAction ? ` · Action: ${x.correctiveAction}` : ""}</span>
+              </span>
+              <button type="button" onClick={() => remove("pasteurisation", x.id)} style={binBtn} aria-label="Delete"><Trash2 size={14} /></button>
+            </div>
+          ))}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 8, marginTop: 8 }}>
+            <TextField label="Date" type="date" value={p.date} onChange={(v) => setP({ ...p, date: v })} />
+            <TextField label="Time" type="time" value={p.time} onChange={(v) => setP({ ...p, time: v })} />
+            <NumberField label="Juice temp" value={p.tempC} onChange={(v) => setP({ ...p, tempC: v })} suffix="°C" step="0.1" />
+            <NumberField label="Held for" value={p.holdSecs} onChange={(v) => setP({ ...p, holdSecs: v })} suffix="s" />
+          </div>
+          <div style={{ ...grid2, marginTop: 8 }}>
+            <TextField label="Checked by" value={p.by} onChange={(v) => setP({ ...p, by: v })} />
+            {pPass === false && <TextField label="What did you do? (e.g. reheated)" value={p.correctiveAction} onChange={(v) => setP({ ...p, correctiveAction: v })} />}
+          </div>
+          {pPass === false && <div style={{ ...ciderWarn, marginTop: 8 }}>Below your limit. Reheat and record a new reading, and note what you did.</div>}
+          <button type="button" onClick={addP} style={{ ...ciderBtn2, marginTop: 8 }}>Record reading</button>
+        </div>
+
+        <div style={{ ...ciderCard, marginBottom: 0 }}>
+          <div style={ciderHead}>2 · Hot fill (fill at {s.hotFillMinC}°C or hotter)</div>
+          {noPast && <div style={{ ...ciderWarn, marginBottom: 8 }}>No pasteurising reading recorded for this lot yet.</div>}
+          {lot.fills.map((x) => (
+            <div key={x.id} style={row}>
+              <span>
+                {x.date} · {x.count} × {x.format} ({r1(x.litres ?? fillLitres(x))} L) · filled at {x.fillTempC}°C · <span style={x.pass ? ok : bad}>{x.pass ? "OK" : "Too cool"}</span>
+                <span style={sub}>{x.by}{x.correctiveAction ? ` · Action: ${x.correctiveAction}` : ""}</span>
+              </span>
+              <button type="button" onClick={() => remove("fills", x.id)} style={binBtn} aria-label="Delete"><Trash2 size={14} /></button>
+            </div>
+          ))}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 8, marginTop: 8 }}>
+            <TextField label="Date" type="date" value={f.date} onChange={(v) => setF({ ...f, date: v })} />
+            <SelectField label="Pack" value={f.format} onChange={(v) => setF({ ...f, format: v })} options={s.formats} />
+            <NumberField label={/bulk/i.test(f.format) ? "Litres" : "How many"} value={f.count} onChange={(v) => setF({ ...f, count: v })} />
+            <NumberField label="Fill temp" value={f.fillTempC} onChange={(v) => setF({ ...f, fillTempC: v })} suffix="°C" step="0.1" />
+          </div>
+          <div style={{ ...grid2, marginTop: 8 }}>
+            <TextField label="Filled by" value={f.by} onChange={(v) => setF({ ...f, by: v })} />
+            {fPass === false && <TextField label="What did you do?" value={f.correctiveAction} onChange={(v) => setF({ ...f, correctiveAction: v })} />}
+          </div>
+          {fPass === false && <div style={{ ...ciderWarn, marginTop: 8 }}>Filled below your limit. Re-pasteurise or hold the product, and note what you did.</div>}
+          <button type="button" onClick={addF} style={{ ...ciderBtn2, marginTop: 8 }}>Record fill</button>
+          <div style={{ ...grid2, marginTop: 10, alignItems: "end" }}>
+            <TextField label="Best before" type="date" value={lot.bestBefore || ""} onChange={(v) => save({ bestBefore: v })} />
+            <div style={ciderNote}>Print this lot number ({lot.lotNumber}) and the best-before date on every bottle and bag.</div>
+          </div>
+        </div>
+
+        <div style={{ ...ciderCard, marginBottom: 0 }}>
+          <div style={ciderHead}>3 · Dispatch · {r1(sum.sentL)} of {r1(sum.filledL || lot.litres)} L sent</div>
+          {lot.dispatches.map((x) => (
+            <div key={x.id} style={row}>
+              <span>
+                {x.date} · {channelLabel(x.channel)} · <b>{x.customer}</b> · {x.format ? `${x.count} × ${x.format} · ` : ""}{r1(dispatchLitres(x))} L{dispatchValue(x) ? ` · ${money(dispatchValue(x))}` : ""}
+                {x.notes && <span style={sub}>{x.notes}</span>}
+              </span>
+              <span style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
+                {onInvoiceDispatch && x.channel !== "market" && dispatchValue(x) > 0 && (x.xeroInvoiceId
+                  ? <span style={{ fontSize: 11, color: "#3E7A26" }}>Invoiced</span>
+                  : <button type="button" disabled={invoicing === x.id} onClick={async () => {
+                      setInvoicing(x.id);
+                      const res = await onInvoiceDispatch(lot, x);
+                      if (res && res.invoiceId) await save({ dispatches: lot.dispatches.map((y) => (y.id === x.id ? { ...y, xeroInvoiceId: res.invoiceId } : y)) });
+                      setInvoicing(null);
+                    }} style={{ ...ciderBtn2, padding: "4px 8px", fontSize: 11.5 }}>{invoicing === x.id ? "Sending…" : "Invoice in Xero"}</button>)}
+                {!x.xeroInvoiceId && <button type="button" onClick={() => remove("dispatches", x.id)} style={binBtn} aria-label="Delete"><Trash2 size={14} /></button>}
+              </span>
+            </div>
+          ))}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 8 }}>
+            <TextField label="Date" type="date" value={dx.date} onChange={(v) => setDx({ ...dx, date: v })} />
+            <SelectField label="Went to" value={channelLabel(dx.channel)} onChange={(v) => setDxPriced({ channel: (DISPATCH_CHANNELS.find(([, l]) => l === v) || ["other"])[0] })} options={DISPATCH_CHANNELS.map(([, label]) => label)} />
+            <TextField label={dx.channel === "market" ? "Which market" : "Customer (as in Xero)"} value={dx.customer} onChange={(v) => setDx({ ...dx, customer: v })} />
+            <SelectField label="Pack" value={dx.format} onChange={(v) => setDxPriced({ format: v })} options={s.formats} />
+            <NumberField label={/bulk/i.test(dx.format) ? "Litres" : "How many"} value={dx.count} onChange={(v) => setDx({ ...dx, count: v })} />
+            <NumberField label={/bulk/i.test(dx.format) ? "Price per litre ex GST" : "Price each ex GST"} value={dx.priceEach} onChange={(v) => setDx({ ...dx, priceEach: v })} suffix="$" />
+            <TextField label="Notes" value={dx.notes} onChange={(v) => setDx({ ...dx, notes: v })} />
+          </div>
+          <div style={{ ...ciderNote, marginTop: 6 }}>
+            {Number(dx.count) > 0 && <>{r1(fillLitres({ format: dx.format, count: dx.count }))} L · {money((Number(dx.count) || 0) * (Number(dx.priceEach) || 0))} ex GST. </>}
+            For market or gate sales, one line per market day is enough.
+          </div>
+          <button type="button" onClick={addD} style={{ ...ciderBtn2, marginTop: 8 }}>Record dispatch</button>
+        </div>
+
+        {showMoney && <div style={{ ...ciderCard, marginBottom: 0 }}>
+          <div style={ciderHead}>Money (ex GST)</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, fontSize: 12.5, color: "#2A3324" }}>
+            <span>Fruit<br /><b>{money(lm.fruit)}</b></span>
+            <span>Packs<br /><b>{money(lm.packs)}</b></span>
+            <span>Cost per litre<br /><b>{lm.costPerL != null ? money(lm.costPerL) : "—"}</b></span>
+            <span>Sales<br /><b>{money(lm.revenue)}</b></span>
+            <span>Cost of what's sold<br /><b>{money(lm.soldCost)}</b></span>
+            <span>Margin<br /><b style={lm.margin < 0 ? bad : undefined}>{money(lm.margin)}</b></span>
+          </div>
+          <div style={{ marginTop: 10, maxWidth: 220 }}>
+            <NumberField label="Other costs (power, labour…)" value={lot.otherCosts ?? ""} onChange={(v) => save({ otherCosts: v })} suffix="$" />
+          </div>
+        </div>}
+
+        <TextField label="Lot notes" value={lot.notes || ""} onChange={(v) => save({ notes: v })} />
+        <div style={{ display: "flex", gap: 8, justifyContent: "space-between" }}>
+          <button type="button" onClick={() => save({ status: lot.status === "closed" ? "open" : "closed" })} style={ciderBtn2}>{lot.status === "closed" ? "Reopen lot" : "Close lot (all gone)"}</button>
+          {lot.pasteurisation.length === 0 && lot.fills.length === 0 && lot.dispatches.length === 0 && (
+            <button type="button" onClick={() => { onDeleteLot(lot.id); onClose(); }} style={{ ...ciderBtn2, color: "#B5502F" }}>Delete lot</button>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// ─── Trace & recall ─────────────────────────────────────────────────────────
+function TraceTab({ intakes, lots, settings, companyName, userName, onSaveMockRecall }) {
+  const [q, setQ] = useState("");
+  const [mock, setMock] = useState({ scenario: "", minutes: "", by: userName || "", done: false });
+  const query = q.trim().toUpperCase();
+  const lot = lots.find((l) => l.lotNumber.toUpperCase() === query);
+  const intake = intakes.find((i) => i.code.toUpperCase() === query);
+  const matches = query && !lot && !intake
+    ? [...lots.filter((l) => l.lotNumber.toUpperCase().includes(query)).map((l) => l.lotNumber), ...intakes.filter((i) => i.code.toUpperCase().includes(query) || (i.source || "").toUpperCase().includes(query)).map((i) => i.code)].slice(0, 12)
+    : [];
+  const chains = lot ? [{ lot, dispatches: lot.dispatches }] : intake ? traceIntake(intake.id, lots) : [];
+  const totalL = chains.reduce((a, c) => a + c.dispatches.reduce((b, d) => b + (dispatchLitres(d) || 0), 0), 0);
+  return (
+    <div style={ciderCard}>
+      <div style={ciderHead}>Trace & recall</div>
+      <div style={{ ...ciderNote, marginBottom: 10 }}>Type a juice lot (J…) or fruit intake (F…) number. You'll see the fruit it came from and everyone it went to. Use this for a mock recall, then print it for your records.</div>
+      <TextField label="Lot or intake number" value={q} onChange={setQ} />
+      {matches.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+          {matches.map((m) => <button key={m} type="button" onClick={() => setQ(m)} style={ciderBtn2}>{m}</button>)}
+        </div>
+      )}
+      {query && !lot && !intake && matches.length === 0 && <div style={{ ...ciderNote, marginTop: 8 }}>No lot or intake with that number.</div>}
+      {(lot || intake) && (
+        <div className="juice-trace-print" style={{ marginTop: 12 }}>
+          <div style={{ fontFamily: "'Oswald', sans-serif", fontSize: 16, color: "#2A3324" }}>{companyName} · trace for {lot ? lot.lotNumber : intake.code} · {today()}</div>
+          {intake && (
+            <div style={{ ...ciderNote, marginTop: 6 }}>
+              Fruit {intake.code}: {intake.variety || "fruit"}{intake.bought ? ` bought from ${intake.supplier}` : ""} from {intake.source || "—"}{intake.block ? ` (${intake.block})` : ""}, received {intake.date}{intake.bins != null ? `, ${intake.bins} bins` : ""}{intake.kg != null ? `, ${intake.kg} kg` : ""}.
+            </div>
+          )}
+          {chains.length === 0 && <div style={{ ...ciderNote, marginTop: 8 }}>This fruit hasn't been pressed into a lot yet.</div>}
+          {chains.map(({ lot: l, dispatches }) => {
+            const s = lotSummary(l, settings);
+            return (
+              <div key={l.id} style={{ borderTop: "1px solid #DDE0C8", marginTop: 10, paddingTop: 8 }}>
+                <div style={{ fontSize: 13, color: "#2A3324" }}><b>{l.lotNumber}</b> · {l.product} · pressed {l.pressDate} · {r1(l.litres)} L · best before {l.bestBefore || "—"} · {s.stage}</div>
+                <div style={ciderNote}>Fruit: {l.intakes.map((i) => `${i.code} ${i.variety || ""} ${i.source || ""} ${i.block || ""}`.trim()).join("; ")}</div>
+                <div style={ciderNote}>Pasteurised: {l.pasteurisation.map((p) => `${p.date} ${p.tempC}°C/${p.holdSecs}s ${p.pass ? "OK" : "below limit"}`).join("; ") || "no record"}</div>
+                <div style={ciderNote}>Filled: {l.fills.map((x) => `${x.count} × ${x.format} at ${x.fillTempC}°C`).join("; ") || "no record"}</div>
+                <div style={{ fontSize: 12.5, color: "#2A3324", marginTop: 4 }}>Went to:</div>
+                {dispatches.length === 0 && <div style={ciderNote}>Not dispatched; all still on hand.</div>}
+                {dispatches.map((d) => <div key={d.id} style={ciderNote}>• {d.date} · {channelLabel(d.channel)} · {d.customer} · {d.format ? `${d.count} × ${d.format} · ` : ""}{r1(dispatchLitres(d))} L</div>)}
+                <div style={ciderNote}>On hand: {r1(s.onHandL)} L</div>
+              </div>
+            );
+          })}
+          <div style={{ ...ciderNote, marginTop: 8 }}>Total dispatched: {r1(totalL)} L</div>
+          <button type="button" onClick={() => window.print()} style={{ ...ciderBtn2, marginTop: 10, display: "inline-flex", gap: 6, alignItems: "center" }}><Printer size={14} /> Print</button>
+          {onSaveMockRecall && (
+            <div style={{ borderTop: "1px solid #DDE0C8", marginTop: 14, paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={ciderHead}>Save as a mock recall (NP3: at least once a year)</div>
+              <TextField label="Scenario (e.g. mouldy fruit got through sorting)" value={mock.scenario} onChange={(v) => setMock({ ...mock, scenario: v })} />
+              <div style={grid2}>
+                <NumberField label="Time it took" value={mock.minutes} onChange={(v) => setMock({ ...mock, minutes: v })} suffix="min" />
+                <TextField label="Done by" value={mock.by} onChange={(v) => setMock({ ...mock, by: v })} />
+              </div>
+              {mock.done ? <div style={{ ...ciderNote, ...ok }}>Saved to Food Safety.</div> : (
+                <button type="button" disabled={!mock.scenario.trim() || !mock.by.trim()} style={{ ...ciderBtn, opacity: mock.scenario.trim() && mock.by.trim() ? 1 : 0.5 }}
+                  onClick={async () => {
+                    const lines = chains.map(({ lot: l, dispatches }) => `${l.lotNumber} (${l.product}, pressed ${l.pressDate}; fruit ${l.intakes.map((i) => i.code).join(", ")}) → ${dispatches.map((d) => `${d.customer} ${r1(dispatchLitres(d))}L`).join(", ") || "not dispatched"}`);
+                    await onSaveMockRecall({
+                      category: "recall",
+                      date: today(),
+                      notes: `Juice mock recall. Scenario: ${mock.scenario.trim()}. Traced from ${lot ? lot.lotNumber : intake.code}. ${lines.join(" | ")}. Total dispatched ${r1(totalL)} L.${mock.minutes ? ` Took ${mock.minutes} min.` : ""}`,
+                      completedBy: mock.by.trim(),
+                      correctiveActionResolved: true,
+                    });
+                    setMock({ ...mock, done: true });
+                  }}>Save mock recall</button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Limits, pack costs & prices ────────────────────────────────────────────
+function LimitsTab({ settings, onSaveSettings, isOwner }) {
+  const s = juiceSettings(settings);
+  const strMap = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, v == null ? "" : String(v)]));
+  const [d, setD] = useState({
+    pasteuriseTempC: String(s.pasteuriseTempC), pasteuriseHoldSecs: String(s.pasteuriseHoldSecs), hotFillMinC: String(s.hotFillMinC), formats: s.formats.join(", "),
+    packCosts: strMap(s.packCosts),
+    prices: Object.fromEntries(DISPATCH_CHANNELS.map(([c]) => [c, strMap(s.prices?.[c])])),
+  });
+  const formats = d.formats.split(",").map((x) => x.trim()).filter(Boolean);
+  const numMap = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== "" && Number.isFinite(Number(v))).map(([k, v]) => [k, Number(v)]));
+  const save = () => onSaveSettings({
+    pasteuriseTempC: Number(d.pasteuriseTempC) || s.pasteuriseTempC,
+    pasteuriseHoldSecs: Number(d.pasteuriseHoldSecs) || s.pasteuriseHoldSecs,
+    hotFillMinC: Number(d.hotFillMinC) || s.hotFillMinC,
+    formats,
+    packCosts: numMap(d.packCosts),
+    prices: Object.fromEntries(Object.entries(d.prices).map(([c, m]) => [c, numMap(m)])),
+  });
+  const cell = { fontSize: 12, color: "#5C6B54", padding: "4px 6px", textAlign: "left" };
+  const inp = { width: 78, boxSizing: "border-box", background: "#F5F1E4", border: "1px solid #DDE0C8", borderRadius: 4, padding: "6px 6px", fontSize: 13 };
+  return (
+    <>
+      <div style={ciderCard}>
+        <div style={ciderHead}>Food safety limits</div>
+        <div style={{ ...ciderNote, marginBottom: 10 }}>
+          MPI's Food Notice gives 75°C for 15 seconds (or an equivalent time and temperature) for pasteurised juice. Set the limits your own process is checked against. Readings below them are flagged and need a note of what you did.
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+          <NumberField label="Pasteurise at least" value={d.pasteuriseTempC} onChange={(v) => setD({ ...d, pasteuriseTempC: v })} suffix="°C" />
+          <NumberField label="Hold for at least" value={d.pasteuriseHoldSecs} onChange={(v) => setD({ ...d, pasteuriseHoldSecs: v })} suffix="s" />
+          <NumberField label="Fill at least" value={d.hotFillMinC} onChange={(v) => setD({ ...d, hotFillMinC: v })} suffix="°C" />
+        </div>
+        <div style={{ marginTop: 10 }}>
+          <TextField label="Pack sizes (comma separated, e.g. 1L bottle, 3L bag, Bulk (L))" value={d.formats} onChange={(v) => setD({ ...d, formats: v })} />
+        </div>
+      </div>
+      <div style={ciderCard}>
+        <div style={ciderHead}>Pack costs & prices (ex GST)</div>
+        <div style={{ ...ciderNote, marginBottom: 8 }}>Pack cost is the empty bottle, cap and label (or bag) for one pack. Prices fill in automatically when you record a dispatch, and can be changed each time. For Bulk, enter per litre.</div>
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ borderCollapse: "collapse" }}>
+            <thead><tr><th style={cell}>Pack</th><th style={cell}>Pack cost</th>{DISPATCH_CHANNELS.map(([c, l]) => <th key={c} style={cell}>{l}</th>)}</tr></thead>
+            <tbody>
+              {formats.map((f) => (
+                <tr key={f}>
+                  <td style={{ ...cell, color: "#2A3324" }}>{f}</td>
+                  <td style={cell}><input type="number" inputMode="decimal" style={inp} value={d.packCosts[f] ?? ""} onChange={(e) => setD({ ...d, packCosts: { ...d.packCosts, [f]: e.target.value } })} /></td>
+                  {DISPATCH_CHANNELS.map(([c]) => (
+                    <td key={c} style={cell}><input type="number" inputMode="decimal" style={inp} value={d.prices[c]?.[f] ?? ""} onChange={(e) => setD({ ...d, prices: { ...d.prices, [c]: { ...d.prices[c], [f]: e.target.value } } })} /></td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <button type="button" onClick={save} disabled={!isOwner} style={{ ...ciderBtn, width: "100%", opacity: isOwner ? 1 : 0.5, marginBottom: 14 }}>Save settings</button>
+      {!isOwner && <div style={{ ...ciderNote, marginBottom: 14 }}>Only the owner can change these.</div>}
+    </>
+  );
+}
+
+// ─── Finance ────────────────────────────────────────────────────────────────
+function FinanceTab({ intakes, lots, settings }) {
+  const months = financeByMonth(intakes, lots, settings);
+  const unbilled = intakes.filter((i) => i.bought && i.cost > 0 && !i.xeroBillId);
+  const uninvoiced = lots.flatMap((l) => l.dispatches.filter((d) => d.channel !== "market" && dispatchValue(d) > 0 && !d.xeroInvoiceId).map((d) => ({ lot: l, d })));
+  const th = { fontSize: 11, color: "#9BA88A", textAlign: "right", padding: "4px 6px", fontWeight: 400 };
+  const td = { fontSize: 12.5, color: "#2A3324", textAlign: "right", padding: "6px 6px", borderTop: "1px solid #EEF0E2", whiteSpace: "nowrap" };
+  return (
+    <>
+      {(unbilled.length > 0 || uninvoiced.length > 0) && (
+        <div style={{ ...ciderWarn, marginBottom: 14 }}>
+          {unbilled.length > 0 && <div>{unbilled.length} bought-in fruit {unbilled.length === 1 ? "delivery isn't" : "deliveries aren't"} in Xero yet ({unbilled.map((i) => i.code).join(", ")}). Send them from Fruit in.</div>}
+          {uninvoiced.length > 0 && <div>{uninvoiced.length} wholesale or cider {uninvoiced.length === 1 ? "dispatch hasn't" : "dispatches haven't"} been invoiced ({[...new Set(uninvoiced.map((x) => x.lot.lotNumber))].join(", ")}). Invoice them from the lot.</div>}
+        </div>
+      )}
+      <div style={ciderCard}>
+        <div style={ciderHead}>By month (ex GST)</div>
+        {months.length === 0 ? <div style={ciderNote}>Nothing recorded yet.</div> : (
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ borderCollapse: "collapse", width: "100%" }}>
+              <thead><tr><th style={{ ...th, textAlign: "left" }}>Month</th><th style={th}>Fruit bought</th><th style={th}>Juice made</th><th style={th}>Cost to make</th><th style={th}>Sold</th><th style={th}>Sales</th></tr></thead>
+              <tbody>
+                {months.map((m) => (
+                  <tr key={m.month}>
+                    <td style={{ ...td, textAlign: "left" }}>{monthLabelFromKey(m.month)}</td>
+                    <td style={td}>{money(m.fruitBoughtCost)}{m.fruitKg ? <span style={sub}>{r1(m.fruitKg)} kg</span> : null}</td>
+                    <td style={td}>{r1(m.pressedL)} L</td>
+                    <td style={td}>{money(m.productionCost)}</td>
+                    <td style={td}>{r1(m.sentL)} L</td>
+                    <td style={td}>{money(m.revenue)}<span style={sub}>{Object.entries(m.byChannel).filter(([, v]) => v).map(([c, v]) => `${channelLabel(c)} ${money(v)}`).join(" · ")}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      <div style={ciderCard}>
+        <div style={ciderHead}>By lot</div>
+        {lots.length === 0 && <div style={ciderNote}>No lots yet.</div>}
+        {lots.map((l) => {
+          const m = lotMoney(l, intakes, lots, settings);
+          return (
+            <div key={l.id} style={row}>
+              <span><b>{l.lotNumber}</b> · {l.product}<span style={sub}>cost {money(m.cost)} · {m.costPerL != null ? `${money(m.costPerL)}/L` : "—"} · sales {money(m.revenue)}</span></span>
+              <span style={m.margin < 0 ? bad : ok}>{money(m.margin)}</span>
+            </div>
+          );
+        })}
+        <div style={{ ...ciderNote, marginTop: 8 }}>Margin is sales less the cost of the litres sold. Fruit cost comes from bought-in deliveries (and any cost you put on your own fruit), plus pack costs and other costs on each lot.</div>
+      </div>
+    </>
+  );
+}
+
+export function JuicingView({ intakes, lots, settings, userName, isOwner, companyName, initialTab = "lots", onSaveIntake, onDeleteIntake, onSaveLot, onDeleteLot, onSaveSettings, onSaveMockRecall, onSendBill, onInvoiceDispatch }) {
+  const [tab, setTab] = useState(initialTab);
+  const [openLotId, setOpenLotId] = useState(null);
+  const openLot = lots.find((l) => l.id === openLotId) || null;
+  const attention = useMemo(() => lots.filter((l) => l.status !== "closed" && (lotSummary(l, settings).needsAction || (l.fills.length > 0 && l.pasteurisation.length === 0))), [lots, settings]);
+  return (
+    <div>
+      <h1 style={{ fontFamily: "'Oswald', sans-serif", fontSize: 26, color: "#2A3324", margin: "0 0 4px", fontWeight: 500 }}>Juicing</h1>
+      <div style={{ ...ciderNote, marginBottom: 16 }}>Fruit in → pressed lot → pasteurised → hot filled → dispatched. Every lot traces back to the orchard and forward to who got it.</div>
+      {attention.length > 0 && (
+        <div style={{ ...ciderWarn, marginBottom: 14, display: "flex", gap: 8 }}>
+          <AlertTriangle size={16} style={{ flexShrink: 0 }} />
+          <span>{attention.map((l) => l.lotNumber).join(", ")} {attention.length === 1 ? "has" : "have"} a reading below your limit without an action noted, or was filled with no pasteurising record.</span>
+        </div>
+      )}
+      <Tabs tab={tab} setTab={setTab} tabs={[["fruit", "Fruit in"], ["lots", "Juice lots"], ["trace", "Trace"], ...(isOwner ? [["finance", "Finance"]] : []), ["limits", "Settings"]]} />
+      {tab === "fruit" && <FruitTab intakes={intakes} lots={lots} userName={userName} onSaveIntake={onSaveIntake} onDeleteIntake={onDeleteIntake} onSendBill={isOwner ? onSendBill : undefined} />}
+      {tab === "lots" && (lots.length === 0 && intakes.length === 0
+        ? <EmptyState icon={Apple} title="No fruit or juice yet" subtitle="Start by recording fruit in, then press it into a juice lot." action={{ label: "Record fruit in", onClick: () => setTab("fruit") }} />
+        : <LotsTab intakes={intakes} lots={lots} settings={settings} userName={userName} onSaveLot={onSaveLot} onOpenLot={setOpenLotId} />)}
+      {tab === "trace" && <TraceTab intakes={intakes} lots={lots} settings={settings} companyName={companyName} userName={userName} onSaveMockRecall={onSaveMockRecall} />}
+      {tab === "finance" && isOwner && <FinanceTab intakes={intakes} lots={lots} settings={settings} />}
+      {tab === "limits" && <LimitsTab settings={settings} onSaveSettings={onSaveSettings} isOwner={isOwner} />}
+      {openLot && <LotDetail lot={openLot} intakes={intakes} lots={lots} onInvoiceDispatch={isOwner ? onInvoiceDispatch : undefined} showMoney={isOwner} settings={settings} userName={userName} onSaveLot={onSaveLot} onDeleteLot={onDeleteLot} onClose={() => setOpenLotId(null)} />}
+      {tab !== "limits" && <div style={{ ...ciderNote, display: "flex", gap: 6, alignItems: "center" }}><CheckCircle2 size={13} /> Cleaning, pests, training, calibration and recalls are in Food Safety.</div>}
+    </div>
+  );
+}

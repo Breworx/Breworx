@@ -10,7 +10,7 @@ import { addDays, daysBetween, today } from "../lib/utils";
 
 // Checklist items drawn from the actual MPI National Programme 3 (Dec 2025)
 // guidance — the "Do" requirements for the cards relevant to a brewery.
-export const FOOD_SAFETY_CHECKLISTS = {
+const BREWERY_CHECKLISTS = {
   daily: {
     label: "Daily — cleaning & hygiene",
     frequency: "daily",
@@ -77,7 +77,7 @@ export const FOOD_SAFETY_CHECKLISTS = {
   },
 };
 
-export const TRAINING_TOPICS = [
+const BREWERY_TRAINING_TOPICS = [
   "Hand washing & personal hygiene",
   "Cleaning and sanitising",
   "Sourcing, receiving and tracing food",
@@ -87,6 +87,79 @@ export const TRAINING_TOPICS = [
   "Recall procedure",
   "Other",
 ];
+
+// ─── Juice producers (NP3, manufacturer of non-alcoholic beverages) ─────────
+// Same NP3 base as a brewery, with the juice-specific hazards added: sound
+// fruit (mould toxins survive heat), potable water, pasteurising and hot-fill
+// temperatures, and a non-alcoholic drink label check.
+const JUICE_CHECKLISTS = {
+  daily: {
+    label: "Daily — cleaning, hygiene & processing",
+    frequency: "daily",
+    items: [
+      ...BREWERY_CHECKLISTS.daily.items,
+      "Water used in processing and cleaning is safe to drink (town supply or treated and tested)",
+      "Fruit sorted before pressing — rotten, mouldy or damaged fruit removed",
+      "Press, tanks, hoses and filler cleaned and sanitised after the day's run",
+      "Every lot pressed today has its pasteurising and fill temperatures recorded in Juicing",
+    ],
+  },
+  weekly: BREWERY_CHECKLISTS.weekly,
+  monthly: {
+    ...BREWERY_CHECKLISTS.monthly,
+    items: [
+      ...BREWERY_CHECKLISTS.monthly.items,
+      "Probe thermometer used for pasteurising checked against a reference (e.g. boiling or iced water)",
+      "Heating elements, tank thermostat and filler seals in good working order",
+      "Bottles, caps and bags stored clean, covered and off the floor",
+    ],
+  },
+  // Drawn from the Food Standards Code labelling rules (Chapter 1.2) for a
+  // packaged non-alcoholic drink, and Standard 2.6.1 for fruit juice.
+  label: {
+    label: "Label compliance — packaged juice",
+    frequency: "label",
+    onDemand: true,
+    requiresProduct: true,
+    items: [
+      "Name or description is accurate (\"apple juice\" only if it is juice; blends, \"from concentrate\" or added water described as such)",
+      "Ingredient list in descending order by weight — or a single-ingredient product named clearly",
+      "Allergens declared: added sulphites ≥10 mg/kg and any other added allergen — or none apply",
+      "Nutrition information panel included (per serve and per 100 mL)",
+      "Net contents in mL or L, at least 2 mm high, near the product name",
+      "Lot ID on every bottle and bag, matching the juice lot number",
+      "NZ business name and physical address (a PO Box, website or email alone isn't enough)",
+      "Best Before (or Use By) date shown",
+      "Storage instructions shown if needed (e.g. \"Refrigerate after opening, use within X days\")",
+      "Any added vitamin C, sugar or other additive declared by name or number",
+      "Claims such as \"100% juice\", \"no added sugar\" or \"high in vitamin C\" meet the Code's conditions — or no claims made",
+      "All text in English, legible and true",
+    ],
+  },
+};
+
+const JUICE_TRAINING_TOPICS = [
+  "Hand washing & personal hygiene",
+  "Cleaning and sanitising",
+  "Sourcing, receiving and tracing food",
+  "Fruit sorting — rejecting rotten or mouldy fruit",
+  "Pasteurising & hot-fill temperatures",
+  "Allergen awareness",
+  "Taking action when something goes wrong",
+  "Recall procedure",
+  "Other",
+];
+
+// Live bindings: every importer sees the set for this company's type once
+// the company has loaded (setFoodSafetyMode runs before the first render of
+// the Food Safety screens).
+export let FOOD_SAFETY_CHECKLISTS = BREWERY_CHECKLISTS;
+export let TRAINING_TOPICS = BREWERY_TRAINING_TOPICS;
+export function setFoodSafetyMode(businessType) {
+  const juice = businessType === "juice";
+  FOOD_SAFETY_CHECKLISTS = juice ? JUICE_CHECKLISTS : BREWERY_CHECKLISTS;
+  TRAINING_TOPICS = juice ? JUICE_TRAINING_TOPICS : BREWERY_TRAINING_TOPICS;
+}
 
 export function FoodSafetyChecklistModal({ template, onClose, onSave }) {
   const [checked, setChecked] = useState(() => template.items.map(() => false));

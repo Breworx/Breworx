@@ -238,6 +238,7 @@ export function EmailConfirmedScreen({ onContinue }) {
 export function AuthScreen({ inviteToken }) {
   const [mode, setMode] = useState(inviteToken ? "signup" : "signin");
   const [companyName, setCompanyName] = useState("");
+  const [businessType, setBusinessType] = useState("brewery");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -279,7 +280,7 @@ export function AuthScreen({ inviteToken }) {
       const { error: signUpError } = await supabase.auth.signUp({
         email: email.trim(),
         password,
-        options: { data: { name: name.trim(), company: companyName.trim(), inviteToken: inviteToken || null } },
+        options: { data: { name: name.trim(), company: companyName.trim(), businessType: inviteToken ? null : businessType, inviteToken: inviteToken || null } },
       });
       setBusy(false);
       if (signUpError) {
@@ -366,6 +367,17 @@ export function AuthScreen({ inviteToken }) {
             </div>
           )}
           {mode === "signup" && !inviteToken && <TextField label="Company name" value={companyName} onChange={setCompanyName} />}
+          {mode === "signup" && !inviteToken && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+              <span style={{ fontSize: 11, letterSpacing: "0.06em", textTransform: "uppercase", color: "#5C6B54" }}>What do you make?</span>
+              <div style={{ display: "flex", border: "1px solid #DDE0C8", borderRadius: 4, overflow: "hidden" }}>
+                {[["brewery", "Beer & cider"], ["juice", "Juice (orchard / pressing)"]].map(([k, label]) => (
+                  <button key={k} type="button" onClick={() => setBusinessType(k)} style={{ flex: 1, background: businessType === k ? "#5C9A3C" : "#F5F1E4", border: "none", padding: "9px 6px", fontSize: 12.5, color: businessType === k ? "#16191A" : "#5C6B54", cursor: "pointer" }}>{label}</button>
+                ))}
+              </div>
+              <span style={{ fontSize: 11.5, color: "#9BA88A" }}>{businessType === "juice" ? "You'll get fruit in, pressing, pasteurising, lots, dispatch, food safety (NP3) and finance — no brewing screens." : "The full brewery app: batches, tanks, recipes, excise, food safety and more."} You can change this later in Settings.</span>
+            </div>
+          )}
           {mode === "signup" && <TextField label="Your name" value={name} onChange={setName} />}
           <div onKeyDown={onKeyDown}>
             <TextField label="Email" value={email} onChange={setEmail} type="email" />
