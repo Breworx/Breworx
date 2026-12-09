@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { supabase } from "../supabaseClient";
-import { BreworxMark, Modal, TextField } from "./ui";
+import { BrandMark, Modal, TextField } from "./ui";
+import { brandName, pickPressEntry } from "../lib/brand";
 
 export function DeleteAccountModal({ onClose, onConfirm }) {
   const [confirmText, setConfirmText] = useState("");
@@ -141,6 +142,7 @@ export function DeleteCompanyModal({ onClose, onConfirm }) {
 export const item_qty = (it) => (Number.isInteger(it.qty) ? it.qty : it.qty.toFixed(2));
 
 export function EmailConfirmedScreen({ onContinue }) {
+  const pp = pickPressEntry();
   return (
     <div
       style={{
@@ -173,7 +175,7 @@ export function EmailConfirmedScreen({ onContinue }) {
               marginBottom: 14,
             }}
           >
-            <BreworxMark size={50} />
+            <BrandMark juice={pp} size={50} />
           </div>
           <span
             style={{
@@ -185,7 +187,7 @@ export function EmailConfirmedScreen({ onContinue }) {
               marginBottom: 6,
             }}
           >
-            Brewpoint
+            {brandName(pp)}
           </span>
         </div>
 
@@ -236,9 +238,10 @@ export function EmailConfirmedScreen({ onContinue }) {
 }
 
 export function AuthScreen({ inviteToken }) {
+  const pp = pickPressEntry();
   const [mode, setMode] = useState(inviteToken ? "signup" : "signin");
   const [companyName, setCompanyName] = useState("");
-  const [businessType, setBusinessType] = useState("brewery");
+  const [businessType, setBusinessType] = useState(() => (pickPressEntry() ? "juice" : "brewery"));
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -337,7 +340,7 @@ export function AuthScreen({ inviteToken }) {
               marginBottom: 14,
             }}
           >
-            <BreworxMark size={50} />
+            <BrandMark juice={pp} size={50} />
           </div>
           <span
             style={{
@@ -349,10 +352,10 @@ export function AuthScreen({ inviteToken }) {
               marginBottom: 6,
             }}
           >
-            Brewpoint
+            {brandName(pp)}
           </span>
           <h1 style={{ fontFamily: "'Oswald', sans-serif", fontSize: 24, color: "#2A3324", margin: 0, fontWeight: 500 }}>
-            {mode === "signin" ? "Welcome back" : inviteToken ? "Join your team" : "Start your brewery log"}
+            {mode === "signin" ? "Welcome back" : inviteToken ? "Join your team" : pp ? "Set up your orchard & press" : "Start your brewery log"}
           </h1>
         </div>
 
@@ -367,7 +370,7 @@ export function AuthScreen({ inviteToken }) {
             </div>
           )}
           {mode === "signup" && !inviteToken && <TextField label="Company name" value={companyName} onChange={setCompanyName} />}
-          {mode === "signup" && !inviteToken && (
+          {mode === "signup" && !inviteToken && !pp && (
             <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
               <span style={{ fontSize: 11, letterSpacing: "0.06em", textTransform: "uppercase", color: "#5C6B54" }}>What do you make?</span>
               <div style={{ display: "flex", border: "1px solid #DDE0C8", borderRadius: 4, overflow: "hidden" }}>
