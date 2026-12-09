@@ -457,6 +457,69 @@ export const TOUR_STEPS = [
   },
 ];
 
+// Welcome tour for a juice producer's account (business type "juice").
+export const JUICE_TOUR_STEPS = [
+  {
+    title: "Welcome to Brewpoint",
+    body: "This is your juicing and food safety home base: fruit in, pressing, pasteurising, lots, dispatch, NP3 records and your numbers, all in one place. Here's a quick look around.",
+    target: null,
+  },
+  {
+    title: "Juicing",
+    body: "Everything about the juice lives here, from the orchard through to who bought it.",
+    target: "nav-juicing",
+    needsSidebar: true,
+  },
+  {
+    title: "Start with Settings",
+    body: "Set your pasteurising and hot-fill limits, then add every bottle, bag and bulk size you fill, with what each empty pack costs and your selling prices. Do this first so costs and prices fill in for you.",
+    target: "juice-tab-limits",
+  },
+  {
+    title: "Fruit in",
+    body: "Record every load of apples as it arrives, from your own orchard or bought from a supplier. Note the block, variety, bins or kg, and tick that it's been sorted. Bought-in fruit can go straight to Xero as a draft bill.",
+    target: "juice-tab-fruit",
+  },
+  {
+    title: "Juice lots",
+    body: "Press a lot, tick which fruit went into it, and Brewpoint gives it a lot number. Open the lot to record pasteurising temps, hot fills, the best-before date and every dispatch. Anything below your limits gets flagged.",
+    target: "juice-tab-lots",
+  },
+  {
+    title: "Trace & recall",
+    body: "Type any lot or fruit number to see where it came from and everyone it went to. Print it, or save it as your yearly mock recall.",
+    target: "juice-tab-trace",
+  },
+  {
+    title: "Finance",
+    body: "Fruit costs, cost per litre, sales by channel and margin for each lot and each month. It also tells you if a bill or invoice hasn't gone to Xero yet.",
+    target: "juice-tab-finance",
+  },
+  {
+    title: "Food Safety",
+    body: "Your NP3 records: daily, weekly and monthly checklists, training, calibration, pests, suppliers, complaints, verifier visits and the juice label check. Everything a verifier wants to see.",
+    target: "nav-foodsafety",
+    needsSidebar: true,
+  },
+  {
+    title: "Connect Xero",
+    body: "In Settings, connect your Xero so fruit bills and customer invoices go straight across as drafts for you to check and approve.",
+    target: "nav-settings",
+    needsSidebar: true,
+  },
+  {
+    title: "If you get stuck",
+    body: "The Help guide and Ask AI are always here. You can replay this tour from Settings any time.",
+    target: "help-guide-btn",
+    needsSidebar: true,
+  },
+  {
+    title: "You're all set",
+    body: "Start in Juicing → Settings to add your limits and pack sizes, then record your first fruit in.",
+    target: null,
+  },
+];
+
 // Per-page spotlight tours — same mechanism as the welcome tour, but each
 // one fires only the first time you land on that specific page. Keyed by
 // the same string used for `view`, so it's a straight lookup at render
