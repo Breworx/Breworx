@@ -482,13 +482,18 @@ export const JUICE_TOUR_STEPS = [
   },
   {
     title: "Juice lots",
-    body: "Press a lot, tick which fruit went into it, and Brewpoint gives it a lot number. Open the lot to record pasteurising temps, hot fills, the best-before date and every dispatch. Anything below your limits gets flagged.",
+    body: "Press a lot, tick which fruit went into it, and Brewpoint gives it a lot number. Open the lot to record anything blended in, pasteurising temps, hot fills, the best-before date and every dispatch. Packaging stock is counted here too, and each fill takes off the bottles, caps and bags it used. Anything below your limits gets flagged.",
     target: "juice-tab-lots",
   },
   {
     title: "Trace & recall",
     body: "Type any lot or fruit number to see where it came from and everyone it went to. Print it, or save it as your yearly mock recall.",
     target: "juice-tab-trace",
+  },
+  {
+    title: "Customers",
+    body: "Save your wholesale customers with their own prices. When you record a dispatch, start typing a name and their price fills in.",
+    target: "juice-tab-customers",
   },
   {
     title: "Finance",

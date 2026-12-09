@@ -2616,10 +2616,11 @@ function TankLogApp() {
     if (error) { showToast("error", "Something didn't save — check your connection and try again."); return; }
     setJuiceLots((prev) => prev.filter((x) => x.id !== id));
   };
-  const saveJuiceSettings = async (next) => {
-    if (!(await updateCompany({ juice_settings: next }))) return;
+  const saveJuiceSettings = async (next, quiet) => {
+    if (!(await updateCompany({ juice_settings: next }))) return false;
     setJuiceSettings(next);
-    showToast("success", "Saved.");
+    if (!quiet) showToast("success", "Saved.");
+    return true;
   };
   const xeroErrorText = (result, what) =>
     /^Unknown action/.test(String(result.error))

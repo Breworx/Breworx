@@ -35,6 +35,10 @@ export const DEFAULT_JUICE_SETTINGS = {
   packs: DEFAULT_PACKS,
   // Default selling price per pack, by channel then pack name, ex GST.
   prices: {},
+  // Empty packaging on hand: [{ id, name, onHand, lowAt }].
+  stockItems: [],
+  // Regular customers: [{ id, name, channel, prices: { packName: price } }].
+  customers: [],
 };
 
 const sizeFromName = (name) => {
@@ -261,6 +265,7 @@ export const rowToJuiceLot = (r) => ({
   brix: r.brix,
   ph: r.ph,
   pasteurisation: r.pasteurisation || [],
+  additions: r.additions || [],
   fills: r.fills || [],
   dispatches: r.dispatches || [],
   bestBefore: r.best_before,
@@ -279,6 +284,7 @@ export const juiceLotToRow = (l) => ({
   brix: num(l.brix),
   ph: num(l.ph),
   pasteurisation: l.pasteurisation || [],
+  additions: l.additions || [],
   fills: l.fills || [],
   dispatches: l.dispatches || [],
   best_before: l.bestBefore || null,
@@ -287,3 +293,31 @@ export const juiceLotToRow = (l) => ({
   created_by: l.createdBy || null,
   other_costs: num(l.otherCosts),
 });
+
+// ─── Packaging stock ────────────────────────────────────────────────────────
+// Empty bottles, caps, bags, labels… Each pack says which stock items one
+// pack uses (one of each), so recording a fill takes them off.
+export const stockItems = (settings) => juiceSettings(settings).stockItems || [];
+export const lowStock = (settings) => stockItems(settings).filter((i) => num(i.lowAt) != null && (num(i.onHand) || 0) <= num(i.lowAt));
+
+// New stockItems after `count` packs of `format` are filled (sign 1) or a
+// fill is removed (sign -1).
+export function stockAfterFill(settings, format, count, sign = 1) {
+  const pack = packFor(settings, format);
+  const uses = pack?.uses || [];
+  const n = num(count) || 0;
+  return stockItems(settings).map((i) => (uses.includes(i.id) ? { ...i, onHand: (num(i.onHand) || 0) - sign * n } : i));
+}
+
+// ─── Customers ──────────────────────────────────────────────────────────────
+export const juiceCustomers = (settings) => juiceSettings(settings).customers || [];
+export const findCustomer = (settings, name) => {
+  const k = String(name || "").trim().toLowerCase();
+  return k ? juiceCustomers(settings).find((c) => c.name.trim().toLowerCase() === k) || null : null;
+};
+// A customer's own price for a pack, else the channel's default price.
+export function priceFor(settings, customerName, channel, format) {
+  const c = findCustomer(settings, customerName);
+  const own = num(c?.prices?.[format]);
+  return own != null ? own : defaultPrice(settings, channel, format);
+}
