@@ -15,7 +15,7 @@ import { suggestTasks, mergeTasks, kegNeedsBySize, kegKeyForSize, exciseFiled } 
 import { KegCleanModal, KegPoolsPanel, TaskDayModal, TasksPanel } from "./components/tasks";
 import { CiderView } from "./components/cider";
 import { JuicingView } from "./components/juice";
-import { rowToFruitIntake, fruitIntakeToRow, rowToJuiceLot, juiceLotToRow } from "./lib/juice";
+import { rowToFruitIntake, fruitIntakeToRow, rowToJuiceLot, juiceLotToRow, rowToJuiceOrder, juiceOrderToRow, rowToSpray, sprayToRow } from "./lib/juice";
 import { DueToOrder } from "./components/dueToOrder";
 import { CustomerAccountFlow, CustomerDetail, CustomerFormModal, CustomerPortalPage, CustomersView } from "./components/customers";
 import { ExciseReportView, PackagedView } from "./components/excise";
@@ -59,6 +59,8 @@ function TankLogApp() {
   const [juiceSettings, setJuiceSettings] = useState({});
   const [fruitIntakes, setFruitIntakes] = useState([]);
   const [juiceLots, setJuiceLots] = useState([]);
+  const [juiceOrders, setJuiceOrders] = useState([]);
+  const [sprayRecords, setSprayRecords] = useState([]);
   const [juicingTab, setJuicingTab] = useState({ tab: "lots", key: 0 });
   // Companies this login can switch between. Only filled for someone given
   // access to more than one company (company_access) — everyone else sees nothing.
@@ -607,10 +609,16 @@ function TankLogApp() {
       const myCompaniesRes = await supabase.rpc("my_companies");
       if (!myCompaniesRes.error && !cancelled) setMyCompanies(myCompaniesRes.data || []);
       // Juice producers only (empty for breweries).
-      const [fruitRes, juiceRes] = await Promise.all([
+      const [fruitRes, juiceRes, ordersRes, sprayRes] = await Promise.all([
         supabase.from("fruit_intakes").select("*").eq("company_id", myProfile.companyId).order("intake_date", { ascending: false }).order("created_at", { ascending: false }),
         supabase.from("juice_lots").select("*").eq("company_id", myProfile.companyId).order("press_date", { ascending: false }).order("created_at", { ascending: false }),
+        supabase.from("juice_orders").select("*").eq("company_id", myProfile.companyId).order("order_date", { ascending: false }).order("created_at", { ascending: false }),
+        supabase.from("spray_records").select("*").eq("company_id", myProfile.companyId).order("spray_date", { ascending: false }),
       ]);
+      if (ordersRes.error) console.error(ordersRes.error);
+      else if (!cancelled) setJuiceOrders((ordersRes.data || []).map(rowToJuiceOrder));
+      if (sprayRes.error) console.error(sprayRes.error);
+      else if (!cancelled) setSprayRecords((sprayRes.data || []).map(rowToSpray));
       if (fruitRes.error) console.error(fruitRes.error);
       else if (!cancelled) setFruitIntakes((fruitRes.data || []).map(rowToFruitIntake));
       if (juiceRes.error) console.error(juiceRes.error);
@@ -1390,7 +1398,7 @@ function TankLogApp() {
     "supplier_documents", "stock_takes", "customers", "customer_prices", "sales_orders", "kegs", "mixed_pack_types",
     "mixed_pack_assemblies", "yeast_harvests", "triangle_tests", "food_safety_records", "pest_stations", "reminders", "keg_pools", "keg_pool_log",
     "excise_item_codes", "excise_returns", "label_strengths", "beer_aliases", "brew_plan_settings", "costing_settings", "xero_settings",
-    "xero_item_mappings", "xero_sales_item_map", "xero_stock_sales", "excise_sales_months", "fruit_intakes", "juice_lots", "profiles", "activity_log", "ai_helper_feedback",
+    "xero_item_mappings", "xero_sales_item_map", "xero_stock_sales", "excise_sales_months", "fruit_intakes", "juice_lots", "juice_orders", "spray_records", "profiles", "activity_log", "ai_helper_feedback",
   ];
   const [backupBusy, setBackupBusy] = useState("");
   const downloadFullBackup = async () => {
@@ -2625,6 +2633,48 @@ function TankLogApp() {
     const { error } = await supabase.from("juice_lots").delete().eq("id", id);
     if (error) { showToast("error", "Something didn't save — check your connection and try again."); return; }
     setJuiceLots((prev) => prev.filter((x) => x.id !== id));
+  };
+  const saveJuiceOrder = async (order, quiet, forcedId) => {
+    const row = { ...juiceOrderToRow(order), company_id: profile.companyId };
+    const q = order.id ? supabase.from("juice_orders").update(row).eq("id", order.id) : supabase.from("juice_orders").insert(forcedId ? { ...row, id: forcedId } : row);
+    const { data, error } = await q.select().single();
+    if (error) { console.error(error); showToast("error", "Something didn't save — check your connection and try again."); return false; }
+    const saved = rowToJuiceOrder(data);
+    setJuiceOrders((prev) => (prev.some((x) => x.id === saved.id) ? prev.map((x) => (x.id === saved.id ? saved : x)) : [saved, ...prev]));
+    if (!quiet) showToast("success", order.id ? "Order updated." : "Order saved.");
+    return saved;
+  };
+  const deleteJuiceOrder = async (id) => {
+    const { error } = await supabase.from("juice_orders").delete().eq("id", id);
+    if (error) { showToast("error", "Something didn't save — check your connection and try again."); return; }
+    setJuiceOrders((prev) => prev.filter((x) => x.id !== id));
+  };
+  const invoiceJuiceOrder = async (order) => {
+    const lotProduct = (lotId) => (juiceLots.find((l) => l.id === lotId) || {}).product || "Juice";
+    const lines = order.lines.map((l) => {
+      const allocs = (order.allocations || []).filter((a) => a.format === l.format);
+      const lotsText = [...new Set(allocs.map((a) => a.lotNumber))].join(", ");
+      const product = allocs.length ? lotProduct(allocs[0].lotId) : "Juice";
+      const bulk = /bulk/i.test(l.format);
+      return { description: `${product}${bulk ? " (bulk, per litre)" : ` ${l.format}`}${lotsText ? ` — lot ${lotsText}` : ""}`, quantity: Number(l.count), unitAmount: Number(l.priceEach) || 0 };
+    });
+    const result = await callXeroApi("createDraftInvoice", { customerName: order.customer, reference: `Order ${order.orderDate}${order.notes ? ` ${order.notes}` : ""}`.slice(0, 250), lineItems: lines });
+    if (result.error) { console.error("Juice order invoice failed:", result.error, result.detail); showToast("error", xeroErrorText(result, "invoice")); return result; }
+    await saveJuiceOrder({ ...order, xeroInvoiceId: result.invoiceId || "sent" }, true);
+    showToast("success", "Draft invoice is in Xero — check it and approve it there.");
+    return result;
+  };
+  const saveSpray = async (spray) => {
+    const { data, error } = await supabase.from("spray_records").insert({ ...sprayToRow(spray), company_id: profile.companyId }).select().single();
+    if (error) { console.error(error); showToast("error", "Something didn't save — check your connection and try again."); return false; }
+    setSprayRecords((prev) => [rowToSpray(data), ...prev].sort((a, b) => String(b.date).localeCompare(String(a.date))));
+    showToast("success", "Spray recorded.");
+    return true;
+  };
+  const deleteSpray = async (id) => {
+    const { error } = await supabase.from("spray_records").delete().eq("id", id);
+    if (error) { showToast("error", "Something didn't save — check your connection and try again."); return; }
+    setSprayRecords((prev) => prev.filter((x) => x.id !== id));
   };
   const saveJuiceSettings = async (next, quiet) => {
     if (!(await updateCompany({ juice_settings: next }))) return false;
@@ -5595,6 +5645,14 @@ function TankLogApp() {
                 onSaveMockRecall={addFoodSafetyRecord}
                 onSendBill={sendFruitBillToXero}
                 onInvoiceDispatch={invoiceJuiceDispatch}
+                orders={juiceOrders}
+                sprays={sprayRecords}
+                onSaveOrder={saveJuiceOrder}
+                onDeleteOrder={deleteJuiceOrder}
+                onInvoiceOrder={invoiceJuiceOrder}
+                onSaveSpray={saveSpray}
+                onDeleteSpray={deleteSpray}
+                onNotify={showToast}
               />
             )}
 

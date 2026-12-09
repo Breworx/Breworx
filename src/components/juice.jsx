@@ -6,7 +6,7 @@ import { uid } from "../lib/production";
 import { today } from "../lib/utils";
 import {
   DISPATCH_CHANNELS, channelLabel, defaultPrice, dispatchLitres, dispatchValue, fillLitres, fillPass, financeByMonth, intakeUse, juiceSettings,
-  lotMoney, lotSummary, money, nextCode, pasteurisePass, traceIntake, packFor, isBulk, PACK_KINDS, PACK_COST_PARTS, packCostTotal, stockItems, lowStock, stockAfterFill, juiceCustomers, findCustomer, priceFor,
+  lotMoney, lotSummary, money, nextCode, pasteurisePass, traceIntake, packFor, isBulk, PACK_KINDS, PACK_COST_PARTS, packCostTotal, stockItems, lowStock, stockAfterFill, juiceCustomers, findCustomer, priceFor, finishedStock, allocatePack, orderShortfalls, orderValue, withholdingClashes, safeToPickFrom,
 } from "../lib/juice";
 import { monthLabelFromKey } from "../lib/excise";
 
@@ -29,25 +29,28 @@ function Check({ label, checked, onChange }) {
 
 function Tabs({ tabs, tab, setTab }) {
   return (
-    <div style={{ display: "flex", border: "1px solid #DDE0C8", borderRadius: 5, overflow: "hidden", marginBottom: 14 }}>
+    <div style={{ display: "flex", border: "1px solid #DDE0C8", borderRadius: 5, overflowX: "auto", marginBottom: 14, WebkitOverflowScrolling: "touch" }}>
       {tabs.map(([k, label]) => (
-        <button key={k} type="button" data-tour={`juice-tab-${k}`} onClick={() => setTab(k)} style={{ flex: 1, background: tab === k ? "#5C9A3C" : "#F5F1E4", border: "none", padding: "10px 4px", fontSize: 12.5, color: tab === k ? "#16191A" : "#5C6B54", cursor: "pointer" }}>{label}</button>
+        <button key={k} type="button" data-tour={`juice-tab-${k}`} onClick={() => setTab(k)} style={{ flex: "1 0 auto", whiteSpace: "nowrap", background: tab === k ? "#5C9A3C" : "#F5F1E4", border: "none", padding: "10px 12px", fontSize: 12.5, color: tab === k ? "#16191A" : "#5C6B54", cursor: "pointer" }}>{label}</button>
       ))}
     </div>
   );
 }
 
 // ─── Fruit in ───────────────────────────────────────────────────────────────
-function FruitTab({ intakes, lots, userName, onSaveIntake, onDeleteIntake, onSendBill }) {
+function FruitTab({ intakes, lots, sprays, userName, onSaveIntake, onDeleteIntake, onSendBill, onSaveSpray, onDeleteSpray }) {
   const blank = () => ({ date: today(), bought: false, supplier: "", cost: "", invoiceRef: "", source: "", block: "", variety: "", bins: "", kg: "", sorted: false, washed: false, notes: "", receivedBy: userName || "" });
   const [sending, setSending] = useState(null);
   const [d, setD] = useState(blank);
   const set = (p) => setD((x) => ({ ...x, ...p }));
-  const canSave = (Number(d.bins) > 0 || Number(d.kg) > 0) && d.sorted && (!d.bought || d.supplier.trim());
+  const clashes = d.bought ? [] : withholdingClashes(sprays || [], d.block, d.date);
+  const [whpOk, setWhpOk] = useState(false);
+  const canSave = (Number(d.bins) > 0 || Number(d.kg) > 0) && d.sorted && (!d.bought || d.supplier.trim()) && (clashes.length === 0 || whpOk);
   const save = async () => {
     if (!canSave) return;
     const code = nextCode("F", d.date, intakes.map((i) => i.code));
     const okSaved = await onSaveIntake({ ...d, code });
+    if (okSaved !== false) setWhpOk(false);
     if (okSaved !== false) setD({ ...blank(), bought: d.bought, supplier: d.supplier, source: d.source, date: d.date, receivedBy: d.receivedBy });
   };
   return (
@@ -81,6 +84,12 @@ function FruitTab({ intakes, lots, userName, onSaveIntake, onDeleteIntake, onSen
             <NumberField label="Bins" value={d.bins} onChange={(v) => set({ bins: v })} />
             <NumberField label="Weight" value={d.kg} onChange={(v) => set({ kg: v })} suffix="kg" />
           </div>
+          {clashes.length > 0 && (
+            <div style={ciderWarn}>
+              Spray withholding period: {clashes.map((c) => `${c.product} on ${c.block || "the whole orchard"} (${c.date}) — not safe to pick until ${safeToPickFrom(c)}`).join("; ")}.
+              <div style={{ marginTop: 6 }}><Check label="I've checked — this fruit is OK to use (note why below)" checked={whpOk} onChange={setWhpOk} /></div>
+            </div>
+          )}
           <Check label="Sorted: rotten, mouldy and damaged fruit removed" checked={d.sorted} onChange={(v) => set({ sorted: v })} />
           <Check label="Washed before pressing" checked={d.washed} onChange={(v) => set({ washed: v })} />
           <div style={grid2}>
@@ -115,7 +124,60 @@ function FruitTab({ intakes, lots, userName, onSaveIntake, onDeleteIntake, onSen
           );
         })}
       </div>
+      <SprayDiaryCard sprays={sprays || []} userName={userName} onSaveSpray={onSaveSpray} onDeleteSpray={onDeleteSpray} />
     </>
+  );
+}
+
+function SprayDiaryCard({ sprays, userName, onSaveSpray, onDeleteSpray }) {
+  const blank = () => ({ date: today(), block: "", product: "", rate: "", waterL: "", withholdingDays: "", reason: "", appliedBy: userName || "", notes: "" });
+  const [d, setD] = useState(blank);
+  const [open, setOpen] = useState(false);
+  const set = (p) => setD((x) => ({ ...x, ...p }));
+  const ok = d.product.trim();
+  const save = async () => {
+    if (!ok || !onSaveSpray) return;
+    const r = await onSaveSpray({ ...d, product: d.product.trim() });
+    if (r !== false) setD({ ...blank(), block: d.block, appliedBy: d.appliedBy });
+  };
+  const live = sprays.filter((x) => x.withholdingDays && safeToPickFrom(x) > today());
+  return (
+    <div style={ciderCard}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div style={{ ...ciderHead, marginBottom: 0 }}>Spray diary (own orchard)</div>
+        <button type="button" onClick={() => setOpen(!open)} style={{ ...ciderBtn2, padding: "4px 10px", fontSize: 11.5 }}>{open ? "Close" : "+ Record a spray"}</button>
+      </div>
+      {live.length > 0 && <div style={{ ...ciderNote, marginTop: 8 }}>Still in withholding: {live.map((x) => `${x.block || "whole orchard"} until ${safeToPickFrom(x)} (${x.product})`).join("; ")}.</div>}
+      {open && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 10 }}>
+          <div style={grid2}>
+            <TextField label="Date sprayed" type="date" value={d.date} onChange={(v) => set({ date: v })} />
+            <TextField label="Block (blank = whole orchard)" value={d.block} onChange={(v) => set({ block: v })} />
+          </div>
+          <div style={grid2}>
+            <TextField label="Product" value={d.product} onChange={(v) => set({ product: v })} />
+            <TextField label="Rate (e.g. 100 mL / 100 L)" value={d.rate} onChange={(v) => set({ rate: v })} />
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+            <NumberField label="Water" value={d.waterL} onChange={(v) => set({ waterL: v })} suffix="L" />
+            <NumberField label="Withholding" value={d.withholdingDays} onChange={(v) => set({ withholdingDays: v })} suffix="days" />
+            <TextField label="Applied by" value={d.appliedBy} onChange={(v) => set({ appliedBy: v })} />
+          </div>
+          <TextField label="What for (pest / disease) & notes" value={d.reason} onChange={(v) => set({ reason: v })} />
+          <div style={ciderNote}>Use the withholding period on the product label. Fruit in will warn you if you record fruit from a block that's still inside it.</div>
+          <button type="button" onClick={save} disabled={!ok} style={{ ...ciderBtn, opacity: ok ? 1 : 0.5 }}>Save spray</button>
+        </div>
+      )}
+      {sprays.slice(0, 30).map((x) => (
+        <div key={x.id} style={row}>
+          <span>
+            {x.date} · <b>{x.product}</b> · {x.block || "whole orchard"}
+            <span style={sub}>{[x.rate, x.waterL ? `${x.waterL} L water` : "", x.withholdingDays ? `WHP ${x.withholdingDays} days → safe ${safeToPickFrom(x)}` : "", x.reason, x.appliedBy].filter(Boolean).join(" · ")}</span>
+          </span>
+          {onDeleteSpray && <button type="button" onClick={() => onDeleteSpray(x.id)} style={binBtn} aria-label="Delete"><Trash2 size={14} /></button>}
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -254,7 +316,6 @@ function LotsTab({ intakes, lots, settings, userName, onSaveLot, onOpenLot, onSa
           );
         })}
       </div>
-      <PackStockCard settings={settings} onSaveSettings={onSaveSettings} />
     </>
   );
 }
@@ -403,10 +464,10 @@ function LotDetail({ lot, intakes, lots, settings, userName, onSaveLot, onDelete
             <div key={x.id} style={row}>
               <span>
                 {x.date} · {channelLabel(x.channel)} · <b>{x.customer}</b> · {x.format ? `${x.count} × ${x.format} · ` : ""}{r1(dispatchLitres(x))} L{dispatchValue(x) ? ` · ${money(dispatchValue(x))}` : ""}
-                {x.notes && <span style={sub}>{x.notes}</span>}
+                {(x.notes || x.orderId) && <span style={sub}>{x.orderId ? (x.channel === "market" ? "From a market day" : "From an order (invoice it from Orders)") : ""}{x.notes ? ` ${x.notes}` : ""}</span>}
               </span>
               <span style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
-                {onInvoiceDispatch && x.channel !== "market" && dispatchValue(x) > 0 && (x.xeroInvoiceId
+                {onInvoiceDispatch && !x.orderId && x.channel !== "market" && dispatchValue(x) > 0 && (x.xeroInvoiceId
                   ? <span style={{ fontSize: 11, color: "#3E7A26" }}>Invoiced</span>
                   : <button type="button" disabled={invoicing === x.id} onClick={async () => {
                       setInvoicing(x.id);
@@ -414,7 +475,7 @@ function LotDetail({ lot, intakes, lots, settings, userName, onSaveLot, onDelete
                       if (res && res.invoiceId) await save({ dispatches: lot.dispatches.map((y) => (y.id === x.id ? { ...y, xeroInvoiceId: res.invoiceId } : y)) });
                       setInvoicing(null);
                     }} style={{ ...ciderBtn2, padding: "4px 8px", fontSize: 11.5 }}>{invoicing === x.id ? "Sending…" : "Invoice in Xero"}</button>)}
-                {!x.xeroInvoiceId && <button type="button" onClick={() => remove("dispatches", x.id)} style={binBtn} aria-label="Delete"><Trash2 size={14} /></button>}
+                {!x.xeroInvoiceId && !x.orderId && <button type="button" onClick={() => remove("dispatches", x.id)} style={binBtn} aria-label="Delete"><Trash2 size={14} /></button>}
               </span>
             </div>
           ))}
@@ -666,11 +727,217 @@ function LimitsTab({ settings, onSaveSettings, isOwner }) {
           <button type="button" onClick={() => setD((x) => ({ ...x, packs: [...x.packs, newPack("bag")] }))} style={ciderBtn2}>+ Add bag size</button>
           {!d.packs.some((p) => p.kind === "bulk") && <button type="button" onClick={() => setD((x) => ({ ...x, packs: [...x.packs, newPack("bulk")] }))} style={ciderBtn2}>+ Add bulk</button>}
         </div>
-        <div style={{ ...ciderNote, marginTop: 8 }}>Removing a size here doesn't change lots already filled in it. Empty bottles, caps, bags and labels are counted under Juice lots → Packaging stock; tick here which ones each size uses. Customers' own prices are on the Customers tab.</div>
+        <div style={{ ...ciderNote, marginTop: 8 }}>Removing a size here doesn't change lots already filled in it. Empty bottles, caps, bags and labels are counted under Stock → Packaging stock; tick here which ones each size uses. Customers' own prices are on the Customers tab.</div>
       </div>
       {error && <div style={{ ...ciderWarn, marginBottom: 10 }}>{error}</div>}
       <button type="button" onClick={save} disabled={!isOwner} style={{ ...ciderBtn, width: "100%", opacity: isOwner ? 1 : 0.5, marginBottom: 14 }}>Save settings</button>
       {!isOwner && <div style={{ ...ciderNote, marginBottom: 14 }}>Only the owner can change these.</div>}
+    </>
+  );
+}
+
+// ─── Stock: ready to sell + empty packaging ─────────────────────────────────
+function StockTab({ lots, orders, settings, onSaveSettings, onOpenLot }) {
+  const stock = finishedStock(lots, settings);
+  const shortfalls = orderShortfalls(orders, lots, settings).filter((x) => x.short > 0);
+  return (
+    <>
+      <div style={ciderCard}>
+        <div style={ciderHead}>Ready to sell</div>
+        {stock.length === 0 && <div style={ciderNote}>Nothing filled and unsold yet. Stock appears here as you record fills on a lot, and goes down as you dispatch.</div>}
+        {stock.map((p) => (
+          <div key={p.format} style={{ ...row, flexDirection: "column", gap: 4 }}>
+            <span style={{ display: "flex", justifyContent: "space-between" }}>
+              <b>{p.format}</b>
+              <b>{isBulk(settings, p.format) ? `${r1(p.total)} L` : `${Math.round(p.total)}`}</b>
+            </span>
+            <span style={sub}>
+              {p.lots.map(({ lot, count }) => (
+                <button key={lot.id} type="button" onClick={() => onOpenLot(lot.id)} style={{ background: "none", border: "none", padding: 0, marginRight: 10, color: "#5C6B54", textDecoration: "underline", cursor: "pointer", fontSize: 11.5 }}>
+                  {lot.lotNumber}: {isBulk(settings, p.format) ? `${r1(count)} L` : Math.round(count)}{lot.bestBefore ? ` (BB ${lot.bestBefore})` : ""}
+                </button>
+              ))}
+            </span>
+          </div>
+        ))}
+        {stock.length > 0 && <div style={{ ...ciderNote, marginTop: 8 }}>Oldest lots are listed first, and orders and market days take from them first.</div>}
+      </div>
+      {shortfalls.length > 0 && (
+        <div style={{ ...ciderWarn, marginBottom: 14 }}>
+          Not enough ready for open orders: {shortfalls.map((x) => `${x.format} need ${x.need}, have ${Math.round(x.ready)} (short ${x.short})`).join("; ")}.
+        </div>
+      )}
+      <PackStockCard settings={settings} onSaveSettings={onSaveSettings} />
+    </>
+  );
+}
+
+// ─── Orders & market days ───────────────────────────────────────────────────
+function LinesEditor({ lines, setLines, settings, customer, channel, label = "How many" }) {
+  const st = juiceSettings(settings);
+  const setLine = (i, patch) => setLines(lines.map((l, k) => {
+    if (k !== i) return l;
+    const next = { ...l, ...patch };
+    if (patch.format != null) next.priceEach = String(priceFor(settings, customer, channel, next.format) ?? "");
+    return next;
+  }));
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {lines.map((l, i) => (
+        <div key={i} style={{ display: "grid", gridTemplateColumns: "1.6fr 1fr 1fr auto", gap: 8, alignItems: "end" }}>
+          <SelectField label="Pack" value={l.format} onChange={(v) => setLine(i, { format: v })} options={st.formats} />
+          <NumberField label={isBulk(settings, l.format) ? "Litres" : label} value={l.count} onChange={(v) => setLine(i, { count: v })} />
+          <NumberField label={isBulk(settings, l.format) ? "$ per L" : "$ each"} value={l.priceEach} onChange={(v) => setLine(i, { priceEach: v })} />
+          <button type="button" onClick={() => setLines(lines.filter((_, k) => k !== i))} style={{ ...binBtn, paddingBottom: 10 }} aria-label="Remove line"><Trash2 size={14} /></button>
+        </div>
+      ))}
+      <button type="button" onClick={() => {
+        const fmt = st.formats.find((f) => !lines.some((l) => l.format === f)) || st.formats[0];
+        setLines([...lines, { format: fmt, count: "", priceEach: String(priceFor(settings, customer, channel, fmt) ?? "") }]);
+      }} style={{ ...ciderBtn2, alignSelf: "flex-start" }}>+ Add a pack size</button>
+    </div>
+  );
+}
+
+const cleanLines = (lines) => lines.filter((l) => Number(l.count) > 0).map((l) => ({ format: l.format, count: Number(l.count), priceEach: l.priceEach === "" ? null : Number(l.priceEach) }));
+
+function OrdersTab({ lots, orders, settings, userName, isOwner, onSaveOrder, onDeleteOrder, onDispatchOrder, onInvoiceOrder }) {
+  const customers = juiceCustomers(settings);
+  const [mode, setMode] = useState(null); // "order" | "market"
+  const blankOrder = () => ({ customer: "", channel: "wholesale", orderDate: today(), dueDate: today(), repeatWeekly: false, notes: "", lines: [] });
+  const blankMarket = () => ({ customer: "", channel: "market", orderDate: today(), cash: "", card: "", floatAmount: "", notes: "", lines: [] });
+  const [o, setO] = useState(blankOrder);
+  const [m, setM] = useState(blankMarket);
+  const [busy, setBusy] = useState(null);
+  const open = orders.filter((x) => x.kind === "order" && x.status === "open").sort((a, b) => String(a.dueDate || "").localeCompare(String(b.dueDate || "")));
+  const done = orders.filter((x) => !(x.kind === "order" && x.status === "open")).slice(0, 30);
+  const setCustomer = (name) => {
+    const c = findCustomer(settings, name);
+    const channel = c?.channel || o.channel;
+    setO({ ...o, customer: name, channel, lines: o.lines.map((l) => ({ ...l, priceEach: String(priceFor(settings, name, channel, l.format) ?? "") })) });
+  };
+  const saveOrder = async () => {
+    const lines = cleanLines(o.lines);
+    if (!o.customer.trim() || !lines.length) return;
+    const r = await onSaveOrder({ ...o, kind: "order", status: "open", customer: o.customer.trim(), lines, createdBy: userName });
+    if (r !== false) { setO(blankOrder()); setMode(null); }
+  };
+  const saveMarket = async () => {
+    const lines = cleanLines(m.lines);
+    if (!m.customer.trim() || !lines.length) return;
+    setBusy("market");
+    const ok = await onDispatchOrder({ ...m, kind: "market", status: "open", customer: m.customer.trim(), lines, createdBy: userName });
+    setBusy(null);
+    if (ok) { setM(blankMarket()); setMode(null); }
+  };
+  const mTotal = cleanLines(m.lines).reduce((a, l) => a + l.count * (l.priceEach || 0), 0);
+  const taken = (Number(m.cash) || 0) + (Number(m.card) || 0);
+  return (
+    <>
+      <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+        <button type="button" onClick={() => setMode(mode === "order" ? null : "order")} style={{ ...(mode === "order" ? ciderBtn : ciderBtn2), flex: 1 }}>+ New order</button>
+        <button type="button" onClick={() => setMode(mode === "market" ? null : "market")} style={{ ...(mode === "market" ? ciderBtn : ciderBtn2), flex: 1 }}>+ Market day</button>
+      </div>
+
+      {mode === "order" && (
+        <div style={ciderCard}>
+          <div style={ciderHead}>New order</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={grid2}>
+              <label style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                <span style={{ fontSize: 11, letterSpacing: "0.06em", textTransform: "uppercase", color: "#5C6B54" }}>Customer (as in Xero)</span>
+                <input list="juice-order-customers" value={o.customer} onChange={(e) => setCustomer(e.target.value)} style={{ width: "100%", boxSizing: "border-box", background: "#F5F1E4", border: "1px solid #DDE0C8", borderRadius: 4, padding: "9px 10px", color: "#2A3324", fontSize: 14 }} />
+                <datalist id="juice-order-customers">{customers.map((c) => <option key={c.id} value={c.name} />)}</datalist>
+              </label>
+              <SelectField label="Type" value={channelLabel(o.channel)} onChange={(v) => {
+                const channel = (DISPATCH_CHANNELS.find(([, l]) => l === v) || ["other"])[0];
+                setO({ ...o, channel, lines: o.lines.map((l) => ({ ...l, priceEach: String(priceFor(settings, o.customer, channel, l.format) ?? "") })) });
+              }} options={DISPATCH_CHANNELS.filter(([c]) => c !== "market").map(([, l]) => l)} />
+            </div>
+            <div style={grid2}>
+              <TextField label="Ordered" type="date" value={o.orderDate} onChange={(v) => setO({ ...o, orderDate: v })} />
+              <TextField label="Needed by" type="date" value={o.dueDate} onChange={(v) => setO({ ...o, dueDate: v })} />
+            </div>
+            <LinesEditor lines={o.lines} setLines={(lines) => setO({ ...o, lines })} settings={settings} customer={o.customer} channel={o.channel} />
+            <Check label="Standing order — repeat every week" checked={o.repeatWeekly} onChange={(v) => setO({ ...o, repeatWeekly: v })} />
+            <TextField label="Notes (delivery, PO number…)" value={o.notes} onChange={(v) => setO({ ...o, notes: v })} />
+            <div style={ciderNote}>Total {money(cleanLines(o.lines).reduce((a, l) => a + l.count * (l.priceEach || 0), 0))} ex GST.</div>
+            <button type="button" onClick={saveOrder} disabled={!o.customer.trim() || !cleanLines(o.lines).length} style={{ ...ciderBtn, opacity: o.customer.trim() && cleanLines(o.lines).length ? 1 : 0.5 }}>Save order</button>
+          </div>
+        </div>
+      )}
+
+      {mode === "market" && (
+        <div style={ciderCard}>
+          <div style={ciderHead}>Market day</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={grid2}>
+              <TextField label="Market" value={m.customer} onChange={(v) => setM({ ...m, customer: v })} />
+              <TextField label="Date" type="date" value={m.orderDate} onChange={(v) => setM({ ...m, orderDate: v })} />
+            </div>
+            <LinesEditor lines={m.lines} setLines={(lines) => setM({ ...m, lines })} settings={settings} customer="" channel="market" label="Sold" />
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+              <NumberField label="Cash taken" value={m.cash} onChange={(v) => setM({ ...m, cash: v })} suffix="$" />
+              <NumberField label="Card taken" value={m.card} onChange={(v) => setM({ ...m, card: v })} suffix="$" />
+              <NumberField label="Float" value={m.floatAmount} onChange={(v) => setM({ ...m, floatAmount: v })} suffix="$" />
+            </div>
+            <div style={ciderNote}>
+              Sold {money(mTotal)} at your prices{taken ? ` · taken ${money(taken)} (cash after float ${money((Number(m.cash) || 0))})` : ""}
+              {taken && Math.abs(taken - mTotal) >= 0.5 ? <span style={bad}> · {taken > mTotal ? "over" : "under"} by {money(Math.abs(taken - mTotal))}</span> : null}
+              . Enter the cash you counted minus the float.
+            </div>
+            <TextField label="Notes" value={m.notes} onChange={(v) => setM({ ...m, notes: v })} />
+            <button type="button" onClick={saveMarket} disabled={busy === "market" || !m.customer.trim() || !cleanLines(m.lines).length} style={{ ...ciderBtn, opacity: m.customer.trim() && cleanLines(m.lines).length ? 1 : 0.5 }}>{busy === "market" ? "Saving…" : "Save market day"}</button>
+            <div style={ciderNote}>Saving takes what sold off your ready stock, oldest lots first, so every bottle stays traceable.</div>
+          </div>
+        </div>
+      )}
+
+      <div style={ciderCard}>
+        <div style={ciderHead}>Open orders</div>
+        {open.length === 0 && <div style={ciderNote}>No open orders.</div>}
+        {open.map((x) => {
+          const shortBy = x.lines.map((l) => ({ l, a: allocatePack(lots, l.format, l.count, settings) })).filter((y) => y.a.short > 0);
+          const overdue = x.dueDate && x.dueDate < today();
+          return (
+            <div key={x.id} style={{ ...row, flexDirection: "column", gap: 6 }}>
+              <span style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <span><b>{x.customer}</b> · {channelLabel(x.channel)}{x.repeatWeekly ? " · weekly" : ""}</span>
+                <span style={overdue ? bad : undefined}>{x.dueDate ? `needed ${x.dueDate}` : ""}</span>
+              </span>
+              <span style={sub}>{x.lines.map((l) => `${l.count} × ${l.format}`).join(", ")} · {money(orderValue(x))}{x.notes ? ` · ${x.notes}` : ""}</span>
+              {shortBy.length > 0 && <span style={{ ...sub, ...bad }}>Not enough ready: {shortBy.map((y) => `${y.l.format} short ${y.a.short}`).join(", ")}</span>}
+              <span style={{ display: "flex", gap: 6 }}>
+                <button type="button" disabled={busy === x.id || shortBy.length > 0} onClick={async () => { setBusy(x.id); await onDispatchOrder(x); setBusy(null); }} style={{ ...ciderBtn2, padding: "5px 10px", fontSize: 12, opacity: shortBy.length ? 0.5 : 1 }}>{busy === x.id ? "Dispatching…" : "Dispatch"}</button>
+                <button type="button" onClick={() => onSaveOrder({ ...x, status: "cancelled" })} style={{ ...ciderBtn2, padding: "5px 10px", fontSize: 12 }}>Cancel</button>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      <div style={ciderCard}>
+        <div style={ciderHead}>Done</div>
+        {done.length === 0 && <div style={ciderNote}>Dispatched orders and market days show here.</div>}
+        {done.map((x) => (
+          <div key={x.id} style={row}>
+            <span>
+              {x.orderDate} · <b>{x.customer}</b> · {x.kind === "market" ? "Market day" : channelLabel(x.channel)} · {x.status}
+              <span style={sub}>
+                {x.lines.map((l) => `${l.count} × ${l.format}`).join(", ")} · {money(orderValue(x))}
+                {x.kind === "market" && (x.cash != null || x.card != null) ? ` · cash ${money(x.cash || 0)}, card ${money(x.card || 0)}` : ""}
+                {x.allocations?.length ? ` · lots ${[...new Set(x.allocations.map((a) => a.lotNumber))].join(", ")}` : ""}
+              </span>
+            </span>
+            <span style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
+              {isOwner && x.kind === "order" && x.status === "dispatched" && orderValue(x) > 0 && (x.xeroInvoiceId
+                ? <span style={{ fontSize: 11, color: "#3E7A26" }}>Invoiced</span>
+                : <button type="button" disabled={busy === `inv${x.id}`} onClick={async () => { setBusy(`inv${x.id}`); await onInvoiceOrder(x); setBusy(null); }} style={{ ...ciderBtn2, padding: "4px 8px", fontSize: 11.5 }}>{busy === `inv${x.id}` ? "Sending…" : "Invoice in Xero"}</button>)}
+              {x.status === "cancelled" && <button type="button" onClick={() => onDeleteOrder(x.id)} style={binBtn} aria-label="Delete"><Trash2 size={14} /></button>}
+            </span>
+          </div>
+        ))}
+      </div>
     </>
   );
 }
@@ -738,10 +1005,17 @@ function CustomersTab({ settings, lots, onSaveSettings }) {
 }
 
 // ─── Finance ────────────────────────────────────────────────────────────────
-function FinanceTab({ intakes, lots, settings }) {
+function FinanceTab({ intakes, lots, orders = [], settings }) {
   const months = financeByMonth(intakes, lots, settings);
   const unbilled = intakes.filter((i) => i.bought && i.cost > 0 && !i.xeroBillId);
-  const uninvoiced = lots.flatMap((l) => l.dispatches.filter((d) => d.channel !== "market" && dispatchValue(d) > 0 && !d.xeroInvoiceId).map((d) => ({ lot: l, d })));
+  const invoicedOrders = new Set(orders.filter((o) => o.xeroInvoiceId).map((o) => o.id));
+  const uninvoiced = lots.flatMap((l) => l.dispatches.filter((d) => d.channel !== "market" && dispatchValue(d) > 0 && !d.xeroInvoiceId && !(d.orderId && invoicedOrders.has(d.orderId))).map((d) => ({ lot: l, d })));
+  const marketMonths = {};
+  orders.filter((o) => o.kind === "market").forEach((o) => {
+    const k = String(o.orderDate).slice(0, 7);
+    const r = (marketMonths[k] = marketMonths[k] || { days: 0, cash: 0, card: 0, sold: 0 });
+    r.days += 1; r.cash += Number(o.cash) || 0; r.card += Number(o.card) || 0; r.sold += orderValue(o);
+  });
   const th = { fontSize: 11, color: "#9BA88A", textAlign: "right", padding: "4px 6px", fontWeight: 400 };
   const td = { fontSize: 12.5, color: "#2A3324", textAlign: "right", padding: "6px 6px", borderTop: "1px solid #EEF0E2", whiteSpace: "nowrap" };
   return (
@@ -749,7 +1023,7 @@ function FinanceTab({ intakes, lots, settings }) {
       {(unbilled.length > 0 || uninvoiced.length > 0) && (
         <div style={{ ...ciderWarn, marginBottom: 14 }}>
           {unbilled.length > 0 && <div>{unbilled.length} bought-in fruit {unbilled.length === 1 ? "delivery isn't" : "deliveries aren't"} in Xero yet ({unbilled.map((i) => i.code).join(", ")}). Send them from Fruit in.</div>}
-          {uninvoiced.length > 0 && <div>{uninvoiced.length} wholesale or cider {uninvoiced.length === 1 ? "dispatch hasn't" : "dispatches haven't"} been invoiced ({[...new Set(uninvoiced.map((x) => x.lot.lotNumber))].join(", ")}). Invoice them from the lot.</div>}
+          {uninvoiced.length > 0 && <div>{uninvoiced.length} wholesale or cider {uninvoiced.length === 1 ? "dispatch hasn't" : "dispatches haven't"} been invoiced ({[...new Set(uninvoiced.map((x) => x.lot.lotNumber))].join(", ")}). Invoice orders from Orders, and one-off dispatches from the lot.</div>}
         </div>
       )}
       <div style={ciderCard}>
@@ -774,6 +1048,17 @@ function FinanceTab({ intakes, lots, settings }) {
           </div>
         )}
       </div>
+      {Object.keys(marketMonths).length > 0 && (
+        <div style={ciderCard}>
+          <div style={ciderHead}>Market days</div>
+          {Object.entries(marketMonths).sort((a, b) => b[0].localeCompare(a[0])).map(([k, r]) => (
+            <div key={k} style={row}>
+              <span>{monthLabelFromKey(k)} · {r.days} market{r.days === 1 ? "" : "s"}<span style={sub}>cash {money(r.cash)} · card {money(r.card)} · at your prices {money(r.sold)}</span></span>
+              <b>{money(r.cash + r.card)}</b>
+            </div>
+          ))}
+        </div>
+      )}
       <div style={ciderCard}>
         <div style={ciderHead}>By lot</div>
         {lots.length === 0 && <div style={ciderNote}>No lots yet.</div>}
@@ -792,12 +1077,46 @@ function FinanceTab({ intakes, lots, settings }) {
   );
 }
 
-export function JuicingView({ intakes, lots, settings, userName, isOwner, companyName, initialTab = "lots", onSaveIntake, onDeleteIntake, onSaveLot, onDeleteLot, onSaveSettings, onSaveMockRecall, onSendBill, onInvoiceDispatch }) {
+export function JuicingView({ intakes, lots, orders = [], sprays = [], settings, userName, isOwner, companyName, initialTab = "lots", onSaveIntake, onDeleteIntake, onSaveLot, onDeleteLot, onSaveSettings, onSaveMockRecall, onSendBill, onInvoiceDispatch, onSaveOrder, onDeleteOrder, onInvoiceOrder, onSaveSpray, onDeleteSpray, onNotify }) {
   const [tab, setTab] = useState(initialTab);
   // Every settings change is a patch on top of what's saved, so saving one
   // part (e.g. stock) never wipes another (e.g. customers).
   const saveSettings = (patch, quiet) => onSaveSettings({ ...(settings || {}), ...patch }, quiet);
   const lowItems = lowStock(settings);
+
+  // Dispatch an order or market day: take each line from the oldest lots,
+  // record it on those lots (so it traces), then mark the order done. A
+  // weekly standing order books next week's straight away.
+  const dispatchOrder = async (order) => {
+    const working = lots.map((l) => ({ ...l, dispatches: [...(l.dispatches || [])] }));
+    const touched = new Set();
+    const allocations = [];
+    const orderId = order.id || uid();
+    const date = order.kind === "market" ? order.orderDate || today() : today();
+    for (const line of order.lines) {
+      const { picks, short } = allocatePack(working, line.format, line.count, settings);
+      if (short > 0) { onNotify && onNotify("error", `Not enough ${line.format} ready — short ${short}. Record a fill first.`); return false; }
+      const litresEach = packFor(settings, line.format)?.sizeL ?? null;
+      picks.forEach((p) => {
+        const lot = working.find((l) => l.id === p.lotId);
+        lot.dispatches.push({ id: uid(), orderId, date, channel: order.channel, customer: order.customer, format: line.format, count: p.count, priceEach: line.priceEach ?? "", litresEach, litres: fillLitres({ format: line.format, count: p.count, litresEach }) });
+        touched.add(lot.id);
+        allocations.push({ lotId: p.lotId, lotNumber: p.lotNumber, format: line.format, count: p.count });
+      });
+    }
+    for (const id of touched) {
+      const lot = working.find((l) => l.id === id);
+      if ((await onSaveLot(lot)) === false) return false;
+    }
+    const saved = await onSaveOrder({ ...order, id: order.id, kind: order.kind || "order", status: "dispatched", allocations }, true, orderId);
+    if (saved === false) return false;
+    if (order.kind !== "market" && order.repeatWeekly) {
+      const next = (d) => { const x = new Date(`${d || today()}T12:00:00`); x.setDate(x.getDate() + 7); return x.toISOString().slice(0, 10); };
+      await onSaveOrder({ kind: "order", status: "open", customer: order.customer, channel: order.channel, orderDate: today(), dueDate: next(order.dueDate), repeatWeekly: true, lines: order.lines, notes: order.notes, createdBy: order.createdBy }, true);
+    }
+    onNotify && onNotify("success", order.kind === "market" ? "Market day saved." : `Dispatched to ${order.customer}.${order.repeatWeekly ? " Next week's order is booked." : ""}`);
+    return true;
+  };
   const [openLotId, setOpenLotId] = useState(null);
   const openLot = lots.find((l) => l.id === openLotId) || null;
   const attention = useMemo(() => lots.filter((l) => l.status !== "closed" && (lotSummary(l, settings).needsAction || (l.fills.length > 0 && l.pasteurisation.length === 0))), [lots, settings]);
@@ -817,14 +1136,16 @@ export function JuicingView({ intakes, lots, settings, userName, isOwner, compan
           <span>Running low: {lowItems.map((i) => `${i.name} (${Math.round(Number(i.onHand) || 0)})`).join(", ")}.</span>
         </div>
       )}
-      <Tabs tab={tab} setTab={setTab} tabs={[["fruit", "Fruit in"], ["lots", "Lots"], ["trace", "Trace"], ["customers", "Customers"], ...(isOwner ? [["finance", "Finance"]] : []), ["limits", "Settings"]]} />
-      {tab === "fruit" && <FruitTab intakes={intakes} lots={lots} userName={userName} onSaveIntake={onSaveIntake} onDeleteIntake={onDeleteIntake} onSendBill={isOwner ? onSendBill : undefined} />}
+      <Tabs tab={tab} setTab={setTab} tabs={[["fruit", "Fruit in"], ["lots", "Lots"], ["stock", "Stock"], ["orders", "Orders"], ["trace", "Trace"], ["customers", "Customers"], ...(isOwner ? [["finance", "Finance"]] : []), ["limits", "Settings"]]} />
+      {tab === "fruit" && <FruitTab intakes={intakes} lots={lots} sprays={sprays} onSaveSpray={onSaveSpray} onDeleteSpray={onDeleteSpray} userName={userName} onSaveIntake={onSaveIntake} onDeleteIntake={onDeleteIntake} onSendBill={isOwner ? onSendBill : undefined} />}
       {tab === "lots" && (lots.length === 0 && intakes.length === 0
         ? <EmptyState icon={Apple} title="No fruit or juice yet" subtitle="Start by recording fruit in, then press it into a juice lot." action={{ label: "Record fruit in", onClick: () => setTab("fruit") }} />
         : <LotsTab intakes={intakes} lots={lots} settings={settings} userName={userName} onSaveLot={onSaveLot} onOpenLot={setOpenLotId} onSaveSettings={saveSettings} />)}
       {tab === "trace" && <TraceTab intakes={intakes} lots={lots} settings={settings} companyName={companyName} userName={userName} onSaveMockRecall={onSaveMockRecall} />}
+      {tab === "stock" && <StockTab lots={lots} orders={orders} settings={settings} onSaveSettings={saveSettings} onOpenLot={setOpenLotId} />}
+      {tab === "orders" && <OrdersTab lots={lots} orders={orders} settings={settings} userName={userName} isOwner={isOwner} onSaveOrder={onSaveOrder} onDeleteOrder={onDeleteOrder} onDispatchOrder={dispatchOrder} onInvoiceOrder={onInvoiceOrder} />}
       {tab === "customers" && <CustomersTab settings={settings} lots={lots} onSaveSettings={saveSettings} />}
-      {tab === "finance" && isOwner && <FinanceTab intakes={intakes} lots={lots} settings={settings} />}
+      {tab === "finance" && isOwner && <FinanceTab intakes={intakes} lots={lots} orders={orders} settings={settings} />}
       {tab === "limits" && <LimitsTab settings={settings} onSaveSettings={saveSettings} isOwner={isOwner} />}
       {openLot && <LotDetail lot={openLot} intakes={intakes} lots={lots} onInvoiceDispatch={isOwner ? onInvoiceDispatch : undefined} showMoney={isOwner} onSaveSettings={saveSettings} settings={settings} userName={userName} onSaveLot={onSaveLot} onDeleteLot={onDeleteLot} onClose={() => setOpenLotId(null)} />}
       {tab !== "limits" && <div style={{ ...ciderNote, display: "flex", gap: 6, alignItems: "center" }}><CheckCircle2 size={13} /> Cleaning, pests, training, calibration and recalls are in Food Safety.</div>}

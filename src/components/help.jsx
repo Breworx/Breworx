@@ -477,18 +477,23 @@ export const JUICE_TOUR_STEPS = [
   },
   {
     title: "Fruit in",
-    body: "Record every load of apples as it arrives, from your own orchard or bought from a supplier. Note the block, variety, bins or kg, and tick that it's been sorted. Bought-in fruit can go straight to Xero as a draft bill.",
+    body: "Record every load of apples as it arrives, from your own orchard or bought from a supplier. Note the block, variety, bins or kg, and tick that it's been sorted. Bought-in fruit can go straight to Xero as a draft bill. Your spray diary is here too, and it warns you about withholding periods.",
     target: "juice-tab-fruit",
   },
   {
     title: "Juice lots",
-    body: "Press a lot, tick which fruit went into it, and Pick & Press gives it a lot number. Open the lot to record anything blended in, pasteurising temps, hot fills, the best-before date and every dispatch. Packaging stock is counted here too, and each fill takes off the bottles, caps and bags it used. Anything below your limits gets flagged.",
+    body: "Press a lot, tick which fruit went into it, and Pick & Press gives it a lot number. Open the lot to record anything blended in, pasteurising temps, hot fills, the best-before date and every dispatch. Each fill takes the bottles, caps and bags it used off your packaging stock. Anything below your limits gets flagged.",
     target: "juice-tab-lots",
   },
   {
     title: "Trace & recall",
     body: "Type any lot or fruit number to see where it came from and everyone it went to. Print it, or save it as your yearly mock recall.",
     target: "juice-tab-trace",
+  },
+  {
+    title: "Stock & orders",
+    body: "Stock shows every bottle and bag ready to sell. Orders is where you take wholesale orders (including weekly standing orders), dispatch them from your oldest lots and invoice them in Xero, and record market days with cash and card.",
+    target: "juice-tab-orders",
   },
   {
     title: "Customers",
@@ -529,7 +534,7 @@ export const JUICE_TOUR_STEPS = [
 export const JUICE_HELP_ARTICLES = [
   // Getting started
   { category: "Getting started", question: "What's in Pick & Press?", answer: "Three places in the menu. Juicing is everything about the juice: fruit in, pressing lots, pasteurising, filling, dispatch, trace, customers, finance and your settings. Food Safety is your NP3 records. Settings is your account, your team and the Xero connection." },
-  { category: "Getting started", question: "What should I set up first?", answer: "1) Juicing → Settings: set your pasteurising and hot-fill limits, add every bottle, bag and bulk size you fill, with what each empty pack costs and your default prices, and tick which packaging stock each size uses. 2) Juicing → Lots → Packaging stock: add your empty bottles, caps, bags and labels with how many you have. 3) Juicing → Customers: add your regular wholesale customers and their prices. 4) Settings → connect Xero. 5) Food Safety: accept the disclaimer and add your approved suppliers. Then record your first fruit in." },
+  { category: "Getting started", question: "What should I set up first?", answer: "1) Juicing → Settings: set your pasteurising and hot-fill limits, add every bottle, bag and bulk size you fill, with what each empty pack costs and your default prices, and tick which packaging stock each size uses. 2) Juicing → Stock → Packaging stock: add your empty bottles, caps, bags and labels with how many you have. 3) Juicing → Customers: add your regular wholesale customers and their prices. 4) Settings → connect Xero. 5) Food Safety: accept the disclaimer and add your approved suppliers. Then record your first fruit in." },
   { category: "Getting started", question: "Can I use it on my phone?", answer: "Yes, it works in any browser. On an iPhone or iPad, tap Share → Add to Home Screen and it opens like an app. Everything saves straight away, so you can record at the press on your phone and check the numbers later on a computer." },
   { category: "Getting started", question: "How do I see the tour again?", answer: "Settings → replay the welcome tour. This guide is always under Help guide in the menu, and you can search it." },
   { category: "Getting started", question: "Can anyone else see my data?", answer: "No. Your account is completely separate. Nobody outside your company can see your fruit, lots, customers, prices or food safety records." },
@@ -557,7 +562,7 @@ export const JUICE_HELP_ARTICLES = [
   { category: "Pasteurising & filling", question: "I recorded a fill by mistake", answer: "Tap the bin next to it. The empty packs it used go back into packaging stock." },
 
   // Packaging stock
-  { category: "Packaging stock", question: "How does packaging stock work?", answer: "Juicing → Lots → Packaging stock. Add each item you keep: 1L bottles, 38mm caps, 3L bags, labels and so on, with how many you have and when to warn you. Then in Juicing → Settings, tick on each pack size which items one pack uses. Every fill takes them off automatically." },
+  { category: "Packaging stock", question: "How does packaging stock work?", answer: "Juicing → Stock → Packaging stock. Add each item you keep: 1L bottles, 38mm caps, 3L bags, labels and so on, with how many you have and when to warn you. Then in Juicing → Settings, tick on each pack size which items one pack uses. Every fill takes them off automatically." },
   { category: "Packaging stock", question: "New stock arrived", answer: "Packaging stock → type the quantity next to the item → Received. It's added to what's on hand." },
   { category: "Packaging stock", question: "The count is wrong", answer: "Packaging stock → Edit → enter what you actually counted under Count now → Save. You can change the warning level there too." },
   { category: "Packaging stock", question: "How do I know when I'm running low?", answer: "Anything at or below its warning level is listed in an orange box at the top of Juicing, and shows as running low in Packaging stock." },
@@ -568,6 +573,17 @@ export const JUICE_HELP_ARTICLES = [
   { category: "Dispatch & customers", question: "How do I invoice a customer in Xero?", answer: "After recording the dispatch, tap Invoice in Xero next to it. Pick & Press makes a draft invoice in Xero for that customer, with the product, lot number and best-before. Check it and approve and send it in Xero. Once sent it shows Invoiced." },
   { category: "Dispatch & customers", question: "How do I record a market day?", answer: "One dispatch line per market is enough. Choose Market / direct, put the market name as the customer, and enter how many of each size you sold and the price. Cash and card both count the same in Pick & Press. Take card payments through your card reader as usual; markets aren't invoiced in Xero." },
   { category: "Dispatch & customers", question: "Where do the default prices come from?", answer: "Juicing → Settings, under each pack size: a default price for each type of sale. A customer's own price on the Customers tab overrides it." },
+
+  // Stock & orders
+  { category: "Stock & orders", question: "How do I see what I've got to sell?", answer: "Juicing → Stock → Ready to sell. It shows every bottle, bag and bulk size that's been filled and not yet sent out, with which lots they're in (oldest first) and their best-before dates. Tap a lot number to open it. Below that is your packaging stock (empty bottles, caps, bags, labels)." },
+  { category: "Stock & orders", question: "How do I take an order?", answer: "Juicing → Orders → + New order. Pick the customer (saved customers come up with their prices), when it's needed, and add each pack size and how many. Tick Standing order if they get the same every week. It shows under Open orders, and tells you if you haven't got enough ready." },
+  { category: "Stock & orders", question: "How do I send an order out?", answer: "On the open order, tap Dispatch. Brewpoint takes the packs from your oldest lots first, records it on those lots (so it traces) and marks the order done. Then tap Invoice in Xero on it under Done for one draft invoice with every line and the lot numbers. A standing order books next week's order automatically." },
+  { category: "Stock & orders", question: "How do I record a market day?", answer: "Juicing → Orders → + Market day. Put the market name and date, how many of each size you sold and the price, then the cash you counted (minus your float) and what went through the card reader. It shows if the money is over or under what you sold, takes the packs off your stock from the oldest lots, and Finance shows cash and card by month." },
+  { category: "Stock & orders", question: "It says I haven't got enough ready", answer: "Orders and market days can only take what's been filled. Record the fill on the lot first (Lots → open the lot → 2 · Hot fill), then dispatch." },
+
+  // Orchard
+  { category: "Orchard", question: "How do I keep a spray diary?", answer: "Juicing → Fruit in → Spray diary → + Record a spray. Enter the date, block (blank means the whole orchard), product, rate, water, withholding period in days (from the label), what it was for and who applied it." },
+  { category: "Orchard", question: "What's the withholding warning on Fruit in?", answer: "If you record your own fruit from a block that was sprayed inside its withholding period, Fruit in warns you and won't save until you tick that you've checked it. Note why it's OK. Blocks still in withholding are listed at the top of the spray diary." },
 
   // Trace & recall
   { category: "Trace & recall", question: "How do I trace a lot?", answer: "Juicing → Trace. Type a lot number (J…) or fruit number (F…). You'll see the fruit and orchards it came from, anything added, the pasteurising and fill records, and every customer it went to with litres, plus what's still on hand. Tap Print for a copy." },
