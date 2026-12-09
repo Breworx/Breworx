@@ -525,6 +525,76 @@ export const JUICE_TOUR_STEPS = [
   },
 ];
 
+// Help guide for a juice producer's account (business type "juice").
+export const JUICE_HELP_ARTICLES = [
+  // Getting started
+  { category: "Getting started", question: "What's in my version of Brewpoint?", answer: "Three places in the menu. Juicing is everything about the juice: fruit in, pressing lots, pasteurising, filling, dispatch, trace, customers, finance and your settings. Food Safety is your NP3 records. Settings is your account, your team and the Xero connection." },
+  { category: "Getting started", question: "What should I set up first?", answer: "1) Juicing → Settings: set your pasteurising and hot-fill limits, add every bottle, bag and bulk size you fill, with what each empty pack costs and your default prices, and tick which packaging stock each size uses. 2) Juicing → Lots → Packaging stock: add your empty bottles, caps, bags and labels with how many you have. 3) Juicing → Customers: add your regular wholesale customers and their prices. 4) Settings → connect Xero. 5) Food Safety: accept the disclaimer and add your approved suppliers. Then record your first fruit in." },
+  { category: "Getting started", question: "Can I use it on my phone?", answer: "Yes, it works in any browser. On an iPhone or iPad, tap Share → Add to Home Screen and it opens like an app. Everything saves straight away, so you can record at the press on your phone and check the numbers later on a computer." },
+  { category: "Getting started", question: "How do I see the tour again?", answer: "Settings → replay the welcome tour. This guide is always under Help guide in the menu, and you can search it." },
+  { category: "Getting started", question: "Can anyone else see my data?", answer: "No. Your account is completely separate. Nobody outside your company can see your fruit, lots, customers, prices or food safety records." },
+
+  // Fruit in
+  { category: "Fruit in", question: "How do I record fruit coming in?", answer: "Juicing → Fruit in. Choose Our own orchard or Bought from a supplier, then the date, block or row, variety, and bins, kg or both. Tick Sorted once rotten, mouldy and damaged fruit has been taken out (it won't save until you do), and Washed if it was washed. Each load gets a fruit number like F261209-1." },
+  { category: "Fruit in", question: "Why does it make me tick 'sorted'?", answer: "Rotten or mouldy apples are the main hazard in apple juice: the mould toxin (patulin) isn't destroyed by pasteurising. Recording that every load was sorted is part of keeping the juice safe, and it's what a verifier will look for." },
+  { category: "Fruit in", question: "How do I record fruit I've bought?", answer: "Pick Bought from a supplier, type the supplier name exactly as it is in Xero, where it was grown, the cost ex GST and their invoice or docket number. It counts in Finance as a fruit cost and shows on the trace." },
+  { category: "Fruit in", question: "How do I send a fruit bill to Xero?", answer: "In the Recent fruit list, tap Bill to Xero next to a bought-in load. Brewpoint makes a draft bill in Xero for that supplier (creating them as a contact if they're new). Check it and approve it in Xero. Once it's sent the line says Bill in Xero, so it can't go twice." },
+  { category: "Fruit in", question: "Can I delete a fruit load?", answer: "Only while it hasn't been pressed into a lot or billed to Xero, so your trace records can't be broken. If it's already been used, leave it and add a note." },
+
+  // Pressing & lots
+  { category: "Pressing & lots", question: "How do I press a lot?", answer: "Juicing → Lots → Press a new juice lot. Set the date and product name (e.g. Apple juice, or Apple & Feijoa), tick every fruit load that went into the press, and enter the litres of juice, Brix and pH. Tap Create lot and it gets a lot number like J261209-1. That's the number that goes on every bottle and bag." },
+  { category: "Pressing & lots", question: "What happens to a lot after that?", answer: "Tap the lot to open it. Work down the page: anything added or blended in, 1 · Pasteurise, 2 · Hot fill (plus the best-before date), 3 · Dispatch. The list shows where each lot is up to: Pressed, Pasteurised, Filled, Dispatched or Closed." },
+  { category: "Pressing & lots", question: "How do I record a blend or something added?", answer: "Open the lot → Added to this lot. Enter what it is (e.g. feijoa pulp, ginger, vitamin C), the amount and unit, the supplier and their batch or lot number. It shows on the lot and the trace, and reminds you it needs to be on the label." },
+  { category: "Pressing & lots", question: "The pH warning came up", answer: "Apple juice is normally well under pH 4. A pH over 4.2 is flagged because low-acid juice needs more care to keep safe. Check your reading and calibrate the meter if needed before you fill." },
+  { category: "Pressing & lots", question: "When do I close a lot?", answer: "When it's all gone. Open the lot and tap Close lot (all gone). It stays in your records and the trace; it just moves out of the way. You can reopen it." },
+
+  // Pasteurising & filling
+  { category: "Pasteurising & filling", question: "How do I record pasteurising?", answer: "Open the lot → 1 · Pasteurise. Enter the date, time, the juice temperature in the tank and how long it was held at that temperature, and who checked. Tap Record reading. It's marked OK if it meets your limits (set in Juicing → Settings)." },
+  { category: "Pasteurising & filling", question: "What limits should I use?", answer: "MPI's Food Notice for national programme businesses gives 75°C for 15 seconds (or an equivalent time and temperature) for pasteurised juice, so that's the default. Set the temperatures and hold time your own process uses in Juicing → Settings. Make sure they meet the notice and match what you've told your verifier." },
+  { category: "Pasteurising & filling", question: "A reading was below my limit, now what?", answer: "Don't fill. Reheat and record a new reading. Brewpoint makes you write what you did (e.g. reheated to 80°C and held 2 min) before it saves the low reading. That note is your corrective action record. A lot with an unexplained low reading is flagged at the top of Juicing." },
+  { category: "Pasteurising & filling", question: "How do I record filling?", answer: "Open the lot → 2 · Hot fill. Pick the pack size, how many (or litres for bulk), the fill temperature and who filled. If it's under your minimum fill temperature, note what you did. Each fill takes the bottles, caps, bags and labels it used off your packaging stock." },
+  { category: "Pasteurising & filling", question: "Where do I put the best-before date?", answer: "Under 2 · Hot fill on the lot. Put the lot number and best-before on every bottle and bag; they also show on the trace." },
+  { category: "Pasteurising & filling", question: "I recorded a fill by mistake", answer: "Tap the bin next to it. The empty packs it used go back into packaging stock." },
+
+  // Packaging stock
+  { category: "Packaging stock", question: "How does packaging stock work?", answer: "Juicing → Lots → Packaging stock. Add each item you keep: 1L bottles, 38mm caps, 3L bags, labels and so on, with how many you have and when to warn you. Then in Juicing → Settings, tick on each pack size which items one pack uses. Every fill takes them off automatically." },
+  { category: "Packaging stock", question: "New stock arrived", answer: "Packaging stock → type the quantity next to the item → Received. It's added to what's on hand." },
+  { category: "Packaging stock", question: "The count is wrong", answer: "Packaging stock → Edit → enter what you actually counted under Count now → Save. You can change the warning level there too." },
+  { category: "Packaging stock", question: "How do I know when I'm running low?", answer: "Anything at or below its warning level is listed in an orange box at the top of Juicing, and shows as running low in Packaging stock." },
+
+  // Dispatch & customers
+  { category: "Dispatch & customers", question: "How do I record juice going out?", answer: "Open the lot → 3 · Dispatch. Pick the date, where it went (Bulk to cider, Wholesale, Market / direct or Other), the customer, the pack size, how many and the price. Tap Record dispatch. It updates the litres on hand, the trace and Finance." },
+  { category: "Dispatch & customers", question: "How do I save a customer's prices?", answer: "Juicing → Customers. Add the name exactly as it is in Xero, what they usually buy (e.g. Wholesale) and their price for each pack size. Leave a price blank to use your default. When you record a dispatch, start typing their name and their price fills in. You can still change it." },
+  { category: "Dispatch & customers", question: "How do I invoice a customer in Xero?", answer: "After recording the dispatch, tap Invoice in Xero next to it. Brewpoint makes a draft invoice in Xero for that customer, with the product, lot number and best-before. Check it and approve and send it in Xero. Once sent it shows Invoiced." },
+  { category: "Dispatch & customers", question: "How do I record a market day?", answer: "One dispatch line per market is enough. Choose Market / direct, put the market name as the customer, and enter how many of each size you sold and the price. Cash and card both count the same in Brewpoint. Take card payments through your card reader as usual; markets aren't invoiced in Xero." },
+  { category: "Dispatch & customers", question: "Where do the default prices come from?", answer: "Juicing → Settings, under each pack size: a default price for each type of sale. A customer's own price on the Customers tab overrides it." },
+
+  // Trace & recall
+  { category: "Trace & recall", question: "How do I trace a lot?", answer: "Juicing → Trace. Type a lot number (J…) or fruit number (F…). You'll see the fruit and orchards it came from, anything added, the pasteurising and fill records, and every customer it went to with litres, plus what's still on hand. Tap Print for a copy." },
+  { category: "Trace & recall", question: "How do I do my yearly mock recall?", answer: "Food Safety → Mock recall takes you to Trace. Pick a lot, then under Save as a mock recall write a scenario (e.g. mouldy fruit got through sorting), how long it took and who did it, and tap Save. It's saved in Food Safety as your mock recall for the year." },
+  { category: "Trace & recall", question: "What if it's a real recall?", answer: "Use Trace straight away to get the list of customers and quantities for the affected lots, stop selling those lots, contact your customers, and contact your verifier / MPI (New Zealand Food Safety) as your NP3 requires. Record what happened in Food Safety." },
+
+  // Finance
+  { category: "Finance", question: "What does Finance show?", answer: "Juicing → Finance. By month: fruit bought (cost and kg), juice made, what it cost to make, litres sold and sales by type. By lot: total cost, cost per litre, sales and margin. Everything is ex GST." },
+  { category: "Finance", question: "How is cost per litre worked out?", answer: "Fruit cost (bought-in loads, shared between the lots they went into), plus pack costs for everything filled, plus any Other costs you put on the lot (power, labour…), divided by the litres pressed. Margin is sales less the cost of the litres you've sold." },
+  { category: "Finance", question: "What's the orange box on Finance?", answer: "A reminder of anything not in Xero yet: bought-in fruit without a bill, or wholesale and cider dispatches without an invoice." },
+
+  // Food safety (NP3)
+  { category: "Food safety (NP3)", question: "What's in Food Safety?", answer: "Your NP3 records: daily, weekly and monthly checklists, the juice label check, staff training, sickness, equipment maintenance and thermometer calibration, pest control, approved suppliers and their documents, complaints, contractor and verifier visits, internal audits and mock recalls. Pasteurising and fill temperatures live on each lot in Juicing." },
+  { category: "Food safety (NP3)", question: "Which checklists do I do and when?", answer: "Daily: cleaning and hygiene, safe water, fruit sorted, press and filler cleaned, and that every lot pressed today has its temperatures recorded. Weekly: pests and storage. Monthly: premises, equipment, thermometer check against boiling or iced water, training and a review. Anything overdue is flagged." },
+  { category: "Food safety (NP3)", question: "Something on a checklist wasn't right", answer: "Leave it unticked and write what you did about it. It's saved as a corrective action and stays open until you mark it resolved, so nothing gets forgotten." },
+  { category: "Food safety (NP3)", question: "How do I check a label?", answer: "Food Safety → Label compliance. Run it whenever a label is new, changed or reprinted. It covers the product name, ingredients, allergens, nutrition panel, volume, lot number, your NZ address, best-before, storage instructions and any claims like \"100% juice\"." },
+  { category: "Food safety (NP3)", question: "My verifier is coming", answer: "Food Safety has an audit report you can print or export for any period, and Share with auditor gives them a read-only link with a PIN that never shows your costs or prices. Have your lots ready in Juicing → Trace too: verifiers usually pick a lot and ask you to trace it." },
+  { category: "Food safety (NP3)", question: "Does Brewpoint make me compliant?", answer: "It's a record-keeping tool built around MPI's National Programme 3 guidance. You're still responsible for meeting the Food Act and your NP3 requirements, and for checking anything you're unsure of with your verifier or MPI." },
+
+  // Xero & settings
+  { category: "Xero & settings", question: "How do I connect Xero?", answer: "Settings → Xero → Connect to Xero, sign in and allow access to your organisation. After that, fruit bills and customer invoices go across as drafts with one tap." },
+  { category: "Xero & settings", question: "Why drafts and not approved?", answer: "So nothing goes to a customer or into your accounts without you checking it in Xero first." },
+  { category: "Xero & settings", question: "A customer or supplier name doesn't match Xero", answer: "Brewpoint looks for a Xero contact with exactly the same name and creates a new one if it can't find one. Use the same spelling as Xero (save customers that way on the Customers tab) to avoid duplicates." },
+  { category: "Xero & settings", question: "Can I add another pack size later?", answer: "Yes. Juicing → Settings → + Add bottle size or + Add bag size. Removing a size doesn't change lots already filled in it." },
+  { category: "Xero & settings", question: "Can I add staff?", answer: "Yes. Settings → invite a teammate. They can record fruit, lots, temperatures and dispatches; only you can change settings, see Finance and send things to Xero." },
+];
+
 // Per-page spotlight tours — same mechanism as the welcome tour, but each
 // one fires only the first time you land on that specific page. Keyed by
 // the same string used for `view`, so it's a straight lookup at render
