@@ -22,7 +22,7 @@ import { ExciseReportView, PackagedView } from "./components/excise";
 import { AssembleMixedPackModal, ClearStockModal, FinishedGoodsStockView, MixedPackTypeModal, RepackModal } from "./components/finishedStock";
 import { setFoodSafetyMode } from "./components/foodSafety";
 import { CalibrationModal, FoodSafetyChecklistModal, FoodSafetyDisclaimerModal, FoodSafetyNoteModal, FoodSafetyView, HarvestYeastModal, InternalAuditModal, LabMeasurementModal, LogComplaintModal, LogContractorVisitModal, LogPestCheckModal, LogVerifierVisitModal, MaintenanceModal, MockRecallModal, PestStationsModal, SensoryScoreModal, StaffIllnessModal, StaffTrainingRecordModal, SupplierDocumentsModal, SupplierFormModal, TastingLogModal, TopUpModal, TrainingModal } from "./components/foodSafety";
-import { AiFeedbackReviewModal, AiHelperModal, CHANGELOG, HELP_ARTICLES, HelpGuideModal, LATEST_CHANGELOG_ID, PAGE_TOURS, SALES_HELP_ARTICLES, SALES_TOUR_STEPS, SpotlightTour, TOUR_STEPS, TankQRModal, WhatsNewModal } from "./components/help";
+import { AiFeedbackReviewModal, AiHelperModal, CHANGELOG, HELP_ARTICLES, HelpGuideModal, LATEST_CHANGELOG_ID, PAGE_TOURS, SALES_HELP_ARTICLES, SALES_TOUR_STEPS, SpotlightTour, TOUR_STEPS, JUICE_TOUR_STEPS, TankQRModal, WhatsNewModal } from "./components/help";
 import { AddInventoryModal, AddPackageTypeModal, AdjustInventoryModal, BulkOpeningStockModal, InventoryDuplicatesPanel, InventoryItemDetail, PackageTypeCard, PackageTypeDetail, StockTakeHistoryModal, StockTakeModal, StockTakeReportModal, SuppliersModal } from "./components/inventory";
 import { BrewPlannerView, backOrderEtas, computeBrewPlan, recipeForSuggestion, suggestionToBatch } from "./components/planner";
 import { HomeAlerts, OrderListModal } from "./components/orderList";
@@ -236,9 +236,9 @@ function TankLogApp() {
     if (!profile) return;
     // Sales logins get their own short tour, once (and an owner previewing
     // "View as Sales" sees it too, the first time).
-    // The welcome tour points at brewery screens, so juice producers skip it.
-    if (loadingData || isJuice) return;
-    if (!(profile.toursSeen || []).includes(isSales ? "welcome-sales" : "welcome")) setShowWelcomeTour(true);
+    // Wait for the company to load so a juice producer gets the juice tour.
+    if (loadingData) return;
+    if (!(profile.toursSeen || []).includes(isSales ? "welcome-sales" : isJuice ? "welcome-juice" : "welcome")) setShowWelcomeTour(true);
   }, [profile, isSales, loadingData, isJuice]);
 
   // Marks a tour (the welcome tour, or any single page's tour) as seen —
@@ -257,7 +257,7 @@ function TankLogApp() {
   const dismissWelcomeTour = () => {
     setShowWelcomeTour(false);
     if (isSales) { markTourSeen("welcome-sales"); return; }
-    markTourSeen("welcome");
+    markTourSeen(isJuice ? "welcome-juice" : "welcome");
     try {
       // A brand-new account doesn't need a "what changed" recap on top of
       // the tour it just saw — mark the changelog seen too.
@@ -7692,7 +7692,7 @@ function TankLogApp() {
         />
       )}
       {showAiFeedbackReview && <AiFeedbackReviewModal feedback={aiFeedback} onClose={() => setShowAiFeedbackReview(false)} onDelete={deleteAiFeedback} />}
-      {showWelcomeTour && <SpotlightTour steps={isSales ? SALES_TOUR_STEPS : TOUR_STEPS} showLogoOnFirst onClose={dismissWelcomeTour} setSidebarOpen={setSidebarOpen} />}
+      {showWelcomeTour && <SpotlightTour steps={isSales ? SALES_TOUR_STEPS : isJuice ? JUICE_TOUR_STEPS : TOUR_STEPS} showLogoOnFirst onClose={dismissWelcomeTour} setSidebarOpen={setSidebarOpen} />}
       {pageTourKey && PAGE_TOURS[pageTourKey] && <SpotlightTour steps={PAGE_TOURS[pageTourKey]} onClose={dismissPageTour} setSidebarOpen={setSidebarOpen} />}
       {showWhatsNew && <WhatsNewModal onClose={dismissWhatsNew} entries={CHANGELOG} />}
       {showQuickJump && (

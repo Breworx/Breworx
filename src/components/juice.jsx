@@ -31,7 +31,7 @@ function Tabs({ tabs, tab, setTab }) {
   return (
     <div style={{ display: "flex", border: "1px solid #DDE0C8", borderRadius: 5, overflow: "hidden", marginBottom: 14 }}>
       {tabs.map(([k, label]) => (
-        <button key={k} type="button" onClick={() => setTab(k)} style={{ flex: 1, background: tab === k ? "#5C9A3C" : "#F5F1E4", border: "none", padding: "10px 4px", fontSize: 12.5, color: tab === k ? "#16191A" : "#5C6B54", cursor: "pointer" }}>{label}</button>
+        <button key={k} type="button" data-tour={`juice-tab-${k}`} onClick={() => setTab(k)} style={{ flex: 1, background: tab === k ? "#5C9A3C" : "#F5F1E4", border: "none", padding: "10px 4px", fontSize: 12.5, color: tab === k ? "#16191A" : "#5C6B54", cursor: "pointer" }}>{label}</button>
       ))}
     </div>
   );
