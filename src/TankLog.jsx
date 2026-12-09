@@ -60,6 +60,10 @@ function TankLogApp() {
   const [fruitIntakes, setFruitIntakes] = useState([]);
   const [juiceLots, setJuiceLots] = useState([]);
   const [juicingTab, setJuicingTab] = useState({ tab: "lots", key: 0 });
+  // Companies this login can switch between. Only filled for someone given
+  // access to more than one company (company_access) — everyone else sees nothing.
+  const [myCompanies, setMyCompanies] = useState([]);
+  const [switchingCompany, setSwitchingCompany] = useState(false);
   const [toasts, setToasts] = useState([]);
   const [isOffline, setIsOffline] = useState(typeof navigator !== "undefined" && !navigator.onLine);
   useEffect(() => {
@@ -600,6 +604,8 @@ function TankLogApp() {
       const exciseSalesRes = await supabase.from("excise_sales_months").select("*").eq("company_id", myProfile.companyId);
       if (exciseSalesRes.error) console.error(exciseSalesRes.error);
       else if (!cancelled) setExciseSalesMonths((exciseSalesRes.data || []).map(rowToSalesMonth));
+      const myCompaniesRes = await supabase.rpc("my_companies");
+      if (!myCompaniesRes.error && !cancelled) setMyCompanies(myCompaniesRes.data || []);
       // Juice producers only (empty for breweries).
       const [fruitRes, juiceRes] = await Promise.all([
         supabase.from("fruit_intakes").select("*").eq("company_id", myProfile.companyId).order("intake_date", { ascending: false }).order("created_at", { ascending: false }),
@@ -5014,6 +5020,28 @@ function TankLogApp() {
               <X size={18} />
             </button>
           </div>
+          {myCompanies.length > 1 && !isSales && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 4, padding: "0 6px" }}>
+              {myCompanies.filter((c) => !c.current).map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  disabled={switchingCompany}
+                  onClick={async () => {
+                    setSwitchingCompany(true);
+                    const { error } = await supabase.rpc("switch_company", { target: c.id });
+                    if (error) { setSwitchingCompany(false); showToast("error", "Couldn't switch — check your connection and try again."); return; }
+                    try { localStorage.setItem("brewpoint-brand", c.business_type === "juice" ? "pickpress" : ""); } catch {}
+                    window.location.reload();
+                  }}
+                  style={{ display: "flex", alignItems: "center", gap: 8, background: "#FFFFFF", border: "1px dashed #C9D1AC", borderRadius: 5, padding: "7px 10px", color: "#2A3324", fontSize: 12.5, cursor: "pointer", textAlign: "left" }}
+                >
+                  <BrandMark juice={c.business_type === "juice"} size={18} />
+                  <span>{switchingCompany ? "Switching…" : `Switch to ${c.name}`}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           <button
             data-tour="search-btn"
