@@ -14,10 +14,13 @@ import { ReorderPanel } from "./components/reorder";
 import { suggestTasks, mergeTasks, kegNeedsBySize, kegKeyForSize, exciseFiled } from "./lib/tasks";
 import { KegCleanModal, KegPoolsPanel, TaskDayModal, TasksPanel } from "./components/tasks";
 import { CiderView } from "./components/cider";
+import { JuicingView } from "./components/juice";
+import { rowToFruitIntake, fruitIntakeToRow, rowToJuiceLot, juiceLotToRow } from "./lib/juice";
 import { DueToOrder } from "./components/dueToOrder";
 import { CustomerAccountFlow, CustomerDetail, CustomerFormModal, CustomerPortalPage, CustomersView } from "./components/customers";
 import { ExciseReportView, PackagedView } from "./components/excise";
 import { AssembleMixedPackModal, ClearStockModal, FinishedGoodsStockView, MixedPackTypeModal, RepackModal } from "./components/finishedStock";
+import { setFoodSafetyMode } from "./components/foodSafety";
 import { CalibrationModal, FoodSafetyChecklistModal, FoodSafetyDisclaimerModal, FoodSafetyNoteModal, FoodSafetyView, HarvestYeastModal, InternalAuditModal, LabMeasurementModal, LogComplaintModal, LogContractorVisitModal, LogPestCheckModal, LogVerifierVisitModal, MaintenanceModal, MockRecallModal, PestStationsModal, SensoryScoreModal, StaffIllnessModal, StaffTrainingRecordModal, SupplierDocumentsModal, SupplierFormModal, TastingLogModal, TopUpModal, TrainingModal } from "./components/foodSafety";
 import { AiFeedbackReviewModal, AiHelperModal, CHANGELOG, HELP_ARTICLES, HelpGuideModal, LATEST_CHANGELOG_ID, PAGE_TOURS, SALES_HELP_ARTICLES, SALES_TOUR_STEPS, SpotlightTour, TOUR_STEPS, TankQRModal, WhatsNewModal } from "./components/help";
 import { AddInventoryModal, AddPackageTypeModal, AdjustInventoryModal, BulkOpeningStockModal, InventoryDuplicatesPanel, InventoryItemDetail, PackageTypeCard, PackageTypeDetail, StockTakeHistoryModal, StockTakeModal, StockTakeReportModal, SuppliersModal } from "./components/inventory";
@@ -49,6 +52,13 @@ function TankLogApp() {
     return hash.includes("type=signup") || hash.includes("type=invite") || hash.includes("type=email_change");
   });
   const [loadingData, setLoadingData] = useState(false);
+  // "brewery" (the full app) or "juice" (orchard → press → pasteurise → dispatch, plus Food Safety).
+  const [businessType, setBusinessType] = useState("brewery");
+  const isJuice = businessType === "juice";
+  const [juiceSettings, setJuiceSettings] = useState({});
+  const [fruitIntakes, setFruitIntakes] = useState([]);
+  const [juiceLots, setJuiceLots] = useState([]);
+  const [juicingTab, setJuicingTab] = useState({ tab: "lots", key: 0 });
   const [toasts, setToasts] = useState([]);
   const [isOffline, setIsOffline] = useState(typeof navigator !== "undefined" && !navigator.onLine);
   useEffect(() => {
@@ -226,8 +236,10 @@ function TankLogApp() {
     if (!profile) return;
     // Sales logins get their own short tour, once (and an owner previewing
     // "View as Sales" sees it too, the first time).
+    // The welcome tour points at brewery screens, so juice producers skip it.
+    if (loadingData || isJuice) return;
     if (!(profile.toursSeen || []).includes(isSales ? "welcome-sales" : "welcome")) setShowWelcomeTour(true);
-  }, [profile, isSales]);
+  }, [profile, isSales, loadingData, isJuice]);
 
   // Marks a tour (the welcome tour, or any single page's tour) as seen —
   // tied to the person's account rather than the device, so it follows
@@ -457,7 +469,7 @@ function TankLogApp() {
       setProfile(myProfile);
 
       const [companyRes, teammatesRes, batchesRes, inventoryRes, consumablesRes, packageTypesRes, poRes, recipesRes, tanksRes, stockTakesRes, foodSafetyRes, xeroRes, xeroSettingsRes, xeroMappingsRes, suppliersRes, supplierDocsRes, activityRes, customersRes, salesOrdersRes, remindersRes, customerPricesRes, yeastHarvestsRes, mixedPackTypesRes, mixedPackAssembliesRes, pestStationsRes, exciseItemCodesRes, aiFeedbackRes, kegsRes, triangleTestsRes, exciseReturnsRes] = await Promise.all([
-        supabase.from("companies").select("name, logo_url, food_safety_disclaimer_accepted_at, food_safety_disclaimer_accepted_by, sales_module_enabled, barrel_aging_module_enabled, excise_abv_method, sales_access").eq("id", myProfile.companyId).single(),
+        supabase.from("companies").select("name, logo_url, food_safety_disclaimer_accepted_at, food_safety_disclaimer_accepted_by, sales_module_enabled, barrel_aging_module_enabled, excise_abv_method, sales_access, business_type, juice_settings").eq("id", myProfile.companyId).single(),
         supabase.from("profiles").select("*").eq("company_id", myProfile.companyId),
         supabase.from("batches").select("*").order("created_at", { ascending: false }),
         supabase.from("inventory_items").select("*").order("created_at", { ascending: false }),
@@ -501,6 +513,17 @@ function TankLogApp() {
         setBarrelAgingModuleEnabled(companyRes.data.barrel_aging_module_enabled !== false);
         setExciseAbvMethod(companyRes.data.excise_abv_method || "measured");
         setSalesAccess(companyRes.data.sales_access || {});
+        let type = companyRes.data.business_type || "brewery";
+        // A brand-new company that picked "Juice" at sign-up.
+        const metaType = session.user.user_metadata?.businessType;
+        if (metaType === "juice" && type !== "juice" && myProfile.role === "owner" && !batchesRes.data?.length) {
+          const { error: typeErr } = await supabase.from("companies").update({ business_type: "juice" }).eq("id", myProfile.companyId);
+          if (!typeErr) type = "juice";
+        }
+        setFoodSafetyMode(type);
+        setBusinessType(type);
+        setJuiceSettings(companyRes.data.juice_settings || {});
+        if (type === "juice") setView((v) => (v === "home" ? "juicing" : v));
       }
       if (teammatesRes.error) console.error(teammatesRes.error);
       else setTeammates(teammatesRes.data.map(rowToProfile));
@@ -573,6 +596,15 @@ function TankLogApp() {
       const exciseSalesRes = await supabase.from("excise_sales_months").select("*").eq("company_id", myProfile.companyId);
       if (exciseSalesRes.error) console.error(exciseSalesRes.error);
       else if (!cancelled) setExciseSalesMonths((exciseSalesRes.data || []).map(rowToSalesMonth));
+      // Juice producers only (empty for breweries).
+      const [fruitRes, juiceRes] = await Promise.all([
+        supabase.from("fruit_intakes").select("*").eq("company_id", myProfile.companyId).order("intake_date", { ascending: false }).order("created_at", { ascending: false }),
+        supabase.from("juice_lots").select("*").eq("company_id", myProfile.companyId).order("press_date", { ascending: false }).order("created_at", { ascending: false }),
+      ]);
+      if (fruitRes.error) console.error(fruitRes.error);
+      else if (!cancelled) setFruitIntakes((fruitRes.data || []).map(rowToFruitIntake));
+      if (juiceRes.error) console.error(juiceRes.error);
+      else if (!cancelled) setJuiceLots((juiceRes.data || []).map(rowToJuiceLot));
       const salesMapRes = await supabase.from("xero_sales_item_map").select("*").eq("company_id", myProfile.companyId);
       if (salesMapRes.error) console.error(salesMapRes.error);
       else if (!cancelled) setXeroSalesMap(salesMapRes.data || []);
@@ -1348,7 +1380,7 @@ function TankLogApp() {
     "supplier_documents", "stock_takes", "customers", "customer_prices", "sales_orders", "kegs", "mixed_pack_types",
     "mixed_pack_assemblies", "yeast_harvests", "triangle_tests", "food_safety_records", "pest_stations", "reminders", "keg_pools", "keg_pool_log",
     "excise_item_codes", "excise_returns", "label_strengths", "beer_aliases", "brew_plan_settings", "costing_settings", "xero_settings",
-    "xero_item_mappings", "xero_sales_item_map", "xero_stock_sales", "excise_sales_months", "profiles", "activity_log", "ai_helper_feedback",
+    "xero_item_mappings", "xero_sales_item_map", "xero_stock_sales", "excise_sales_months", "fruit_intakes", "juice_lots", "profiles", "activity_log", "ai_helper_feedback",
   ];
   const [backupBusy, setBackupBusy] = useState("");
   const downloadFullBackup = async () => {
@@ -2551,6 +2583,63 @@ function TankLogApp() {
     if (error) { showToast("error", "Something didn't save — check your connection and try again."); return; }
     setFoodSafetyRecords((prev) => [rowToFoodSafetyRecord(data), ...prev]);
     showToast("success", "Logged.");
+  };
+
+  // ─── Juicing ──────────────────────────────────────────────────────────────
+  const saveFruitIntake = async (intake) => {
+    const row = { ...fruitIntakeToRow(intake), company_id: profile.companyId };
+    const q = intake.id ? supabase.from("fruit_intakes").update(row).eq("id", intake.id) : supabase.from("fruit_intakes").insert(row);
+    const { data, error } = await q.select().single();
+    if (error) { console.error(error); showToast("error", "Something didn't save — check your connection and try again."); return false; }
+    const saved = rowToFruitIntake(data);
+    setFruitIntakes((prev) => (intake.id ? prev.map((x) => (x.id === saved.id ? saved : x)) : [saved, ...prev]));
+    if (!intake.id) showToast("success", `Fruit recorded as ${saved.code}.`);
+    return saved;
+  };
+  const deleteFruitIntake = async (id) => {
+    const { error } = await supabase.from("fruit_intakes").delete().eq("id", id);
+    if (error) { showToast("error", "Something didn't save — check your connection and try again."); return; }
+    setFruitIntakes((prev) => prev.filter((x) => x.id !== id));
+  };
+  const saveJuiceLot = async (lot) => {
+    const row = { ...juiceLotToRow(lot), company_id: profile.companyId };
+    const q = lot.id ? supabase.from("juice_lots").update(row).eq("id", lot.id) : supabase.from("juice_lots").insert(row);
+    const { data, error } = await q.select().single();
+    if (error) { console.error(error); showToast("error", "Something didn't save — check your connection and try again."); return false; }
+    const saved = rowToJuiceLot(data);
+    setJuiceLots((prev) => (lot.id ? prev.map((x) => (x.id === saved.id ? saved : x)) : [saved, ...prev]));
+    if (!lot.id) showToast("success", `Juice lot ${saved.lotNumber} created.`);
+    return saved;
+  };
+  const deleteJuiceLot = async (id) => {
+    const { error } = await supabase.from("juice_lots").delete().eq("id", id);
+    if (error) { showToast("error", "Something didn't save — check your connection and try again."); return; }
+    setJuiceLots((prev) => prev.filter((x) => x.id !== id));
+  };
+  const saveJuiceSettings = async (next) => {
+    if (!(await updateCompany({ juice_settings: next }))) return;
+    setJuiceSettings(next);
+    showToast("success", "Saved.");
+  };
+  const xeroErrorText = (result, what) =>
+    /^Unknown action/.test(String(result.error))
+      ? `The Xero link needs updating before it can make draft ${what}s — nothing was sent.`
+      : result.error === "Not connected to Xero" ? "Xero isn't connected — connect it in Settings first." : `Xero didn't take the ${what} — check the Xero connection and try again.`;
+  const sendFruitBillToXero = async (intake) => {
+    const desc = `${intake.variety || "Fruit"} ${intake.kg ? `${intake.kg} kg` : intake.bins ? `${intake.bins} bins` : ""} received ${intake.date} (${intake.code})`.replace(/\s+/g, " ");
+    const result = await callXeroApi("createDraftBill", { supplierName: intake.supplier, reference: intake.invoiceRef || intake.code, lineItems: [{ description: desc, quantity: 1, unitAmount: Number(intake.cost) }] });
+    if (result.error) { console.error("Fruit bill to Xero failed:", result.error, result.detail); showToast("error", xeroErrorText(result, "bill")); return result; }
+    await saveFruitIntake({ ...intake, xeroBillId: result.billId || "sent" });
+    showToast("success", "Draft bill is in Xero — check it and approve it there.");
+    return result;
+  };
+  const invoiceJuiceDispatch = async (lot, d) => {
+    const bulk = /bulk/i.test(d.format || "");
+    const description = `${lot.product || "Juice"}${bulk ? " (bulk, per litre)" : ` ${d.format}`} — lot ${lot.lotNumber}${lot.bestBefore ? `, BB ${lot.bestBefore}` : ""}`;
+    const result = await callXeroApi("createDraftInvoice", { customerName: d.customer, reference: `Juice ${lot.lotNumber}`, lineItems: [{ description, quantity: Number(d.count), unitAmount: Number(d.priceEach) }] });
+    if (result.error) { console.error("Juice invoice to Xero failed:", result.error, result.detail); showToast("error", xeroErrorText(result, "invoice")); return result; }
+    showToast("success", "Draft invoice is in Xero — check it and approve it there.");
+    return result;
   };
 
   const resolveCorrectiveAction = async (recordId) => {
@@ -5001,6 +5090,16 @@ function TankLogApp() {
                   salesAccess.recipes && ["recipes", "Recipes", Beaker],
                 ].filter(Boolean),
               },
+            ] : isJuice ? [
+              {
+                label: "Juicing",
+                items: [["juicing", "Juicing", Droplet]],
+              },
+              {
+                label: "Compliance",
+                items: [["foodsafety", "Food Safety", CheckCircle2]],
+              },
+              { items: [["settings", "Settings", Settings]] },
             ] : [
               { items: [["home", "Home", Home]] },
               {
@@ -5339,7 +5438,12 @@ function TankLogApp() {
                   onManagePestStations={() => setShowPestStationsModal(true)}
                   pestStations={pestStations}
                   onLogContractorVisit={() => setShowContractorVisitModal(true)}
-                  onStartMockRecall={() => setShowMockRecallModal(true)}
+                  onStartMockRecall={() => {
+                    if (isJuice) {
+                      setJuicingTab((t) => ({ tab: "trace", key: t.key + 1 }));
+                      setView("juicing");
+                    } else setShowMockRecallModal(true);
+                  }}
                   onStartInternalAudit={() => setShowInternalAuditModal(true)}
                   onLogVerifierVisit={() => setShowVerifierVisitModal(true)}
                   onLogComplaint={() => setShowComplaintModal(true)}
@@ -5437,6 +5541,27 @@ function TankLogApp() {
                 orderCount={ingPlan?.toOrder.length || 0}
                 nextNumber={nextNumber}
                 nextCiderNumber={nextCiderNumber}
+              />
+            )}
+
+            {!loadingData && view === "juicing" && (
+              <JuicingView
+                key={juicingTab.key}
+                initialTab={juicingTab.tab}
+                intakes={fruitIntakes}
+                lots={juiceLots}
+                settings={juiceSettings}
+                userName={user.name}
+                isOwner={isOwner}
+                companyName={companyName}
+                onSaveIntake={saveFruitIntake}
+                onDeleteIntake={deleteFruitIntake}
+                onSaveLot={saveJuiceLot}
+                onDeleteLot={deleteJuiceLot}
+                onSaveSettings={saveJuiceSettings}
+                onSaveMockRecall={addFoodSafetyRecord}
+                onSendBill={sendFruitBillToXero}
+                onInvoiceDispatch={invoiceJuiceDispatch}
               />
             )}
 
@@ -6535,6 +6660,27 @@ function TankLogApp() {
                     Modules
                   </div>
                   <div style={{ background: "#FFFFFF", border: "1px solid #DDE0C8", borderRadius: 6, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 16 }}>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      <span>
+                        <div style={{ fontFamily: "'Oswald', sans-serif", fontWeight: 500, fontSize: 14, color: "#2A3324" }}>What you make</div>
+                        <div style={{ color: "#5C6B54", fontSize: 12, marginTop: 2 }}>
+                          Juice shows only Juicing (fruit in, pressing, pasteurising, lots, dispatch, finance), Food Safety and Settings. Nothing is deleted when you switch.
+                        </div>
+                      </span>
+                      <div style={{ display: "flex", border: "1px solid #DDE0C8", borderRadius: 4, overflow: "hidden" }}>
+                        {[["brewery", "Beer & cider"], ["juice", "Juice"]].map(([k, label]) => (
+                          <button key={k} type="button" disabled={!isOwner} onClick={async () => {
+                            if (k === businessType || !(await updateCompany({ business_type: k }))) return;
+                            setFoodSafetyMode(k);
+                            setBusinessType(k);
+                            setView(k === "juice" ? "juicing" : "home");
+                          }} style={{ flex: 1, background: businessType === k ? "#5C9A3C" : "#F5F1E4", border: "none", padding: "9px 6px", fontSize: 12.5, color: businessType === k ? "#16191A" : "#5C6B54", cursor: isOwner ? "pointer" : "default" }}>{label}</button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div style={{ borderTop: "1px solid #EBE8D6" }} />
+
                     <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: "pointer" }}>
                       <span>
                         <div style={{ fontFamily: "'Oswald', sans-serif", fontWeight: 500, fontSize: 14, color: "#2A3324" }}>Sales & Orders</div>
