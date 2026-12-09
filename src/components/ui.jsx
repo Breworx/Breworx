@@ -35,6 +35,46 @@ export function BreworxMark({ size = 24 }) {
   );
 }
 
+// Pick & Press: an apple under a little fruit press, with a drop of juice.
+export function PickPressMark({ size = 24 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="pp-apple" x1="0.2" y1="0" x2="0.8" y2="1">
+          <stop offset="0%" stopColor="#F0703F" />
+          <stop offset="55%" stopColor="#D9412F" />
+          <stop offset="100%" stopColor="#A92B26" />
+        </linearGradient>
+        <linearGradient id="pp-leaf" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#8CCB55" />
+          <stop offset="100%" stopColor="#4A7D2E" />
+        </linearGradient>
+        <linearGradient id="pp-drop" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#F3CF72" />
+          <stop offset="100%" stopColor="#D4A24C" />
+        </linearGradient>
+      </defs>
+      <line x1="13" y1="3.2" x2="27" y2="3.2" stroke="#6B5434" strokeWidth="2.2" strokeLinecap="round" />
+      <line x1="20" y1="3.2" x2="20" y2="10" stroke="#6B5434" strokeWidth="2" strokeLinecap="round" />
+      <path d="M20 5.2 l2 0.9 M20 7.2 l2 0.9" stroke="#6B5434" strokeWidth="0.9" strokeLinecap="round" opacity="0.7" />
+      <path d="M24 13.6 C26 8.8 31.5 8.2 35 9.6 C33.2 13.6 28.6 15.2 24 13.6 Z" fill="url(#pp-leaf)" />
+      <path d="M25 13.3 C28 12 31 11 34 10" stroke="#3E6B26" strokeWidth="0.6" strokeLinecap="round" opacity="0.6" />
+      <path d="M20 15.6 C16.2 13.4 8.2 13.6 7.8 22.4 C7.5 30.6 12.6 36.8 16.6 36.8 C18.3 36.8 18.9 36 20 36 C21.1 36 21.7 36.8 23.4 36.8 C27.4 36.8 32.5 30.6 32.2 22.4 C31.8 13.6 23.8 13.4 20 15.6 Z" fill="url(#pp-apple)" />
+      <ellipse cx="13.6" cy="22.4" rx="1.9" ry="3.6" fill="#FFFFFF" opacity="0.35" transform="rotate(14 13.6 22.4)" />
+      <rect x="10" y="10" width="20" height="3.4" rx="1.7" fill="#8A6A3E" />
+      <rect x="10" y="10" width="20" height="1.3" rx="0.65" fill="#B08A55" opacity="0.7" />
+      <path d="M5.2 15.6 L7.4 17.2 M34.8 15.6 L32.6 17.2" stroke="#D4A24C" strokeWidth="1.2" strokeLinecap="round" />
+      <path d="M35.2 27 C35.2 27 32.6 30.8 32.6 32.4 A2.6 2.6 0 0 0 37.8 32.4 C37.8 30.8 35.2 27 35.2 27 Z" fill="url(#pp-drop)" />
+      <ellipse cx="34.4" cy="32.2" rx="0.6" ry="1" fill="#FFFFFF" opacity="0.55" />
+    </svg>
+  );
+}
+
+// The right mark for the account: Pick & Press for juice, Brewpoint otherwise.
+export function BrandMark({ juice, size = 24 }) {
+  return juice ? <PickPressMark size={size} /> : <BreworxMark size={size} />;
+}
+
 export function BrewpointLoadingMark({ size = 52, label }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "40px 0", gap: 14 }}>

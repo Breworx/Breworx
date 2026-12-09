@@ -35,7 +35,8 @@ import { AddRecipeModal, MissingIngredientsModal, RecipeAnalyticsView, RecipeCar
 import { AddKegsModal, AddSalesOrderModal, KegDetail, KegsView, PrintableOrderModal, RecordFulfillmentModal, SalesAnalyticsView, SalesOrderDetail, SalesOrdersView } from "./components/sales";
 import { AddTankModal, AssignTankModal, ConfirmDeleteBatchModal, ConfirmDeleteRecipeModal, ConfirmDeleteSupplierModal, ConfirmDeleteTankModal, EditSplitTanksModal, EditTankModal, TankHistoryModal, TransferToFermenterModal, VesselTransferModal } from "./components/tanks";
 import { TraceabilityView, deductFromLotsFIFO, planXeroSalesHistory } from "./components/traceability";
-import { APP_VERSION, BreworxMark, BrewpointErrorBoundary, BrewpointLoadingMark, ConfirmDialogModal, EmptyState, OfflineBanner, SkeletonList, ToastStack, UpdateBanner, stampForDate } from "./components/ui";
+import { rememberBrand, brandName, pickPressEntry } from "./lib/brand";
+import { APP_VERSION, BrandMark, BreworxMark, BrewpointErrorBoundary, BrewpointLoadingMark, ConfirmDialogModal, EmptyState, OfflineBanner, SkeletonList, ToastStack, UpdateBanner, stampForDate } from "./components/ui";
 import { AgingOverviewView, EditScheduledBatchModal, HomeView, IngredientsNeededModal, ProductionManagerView, QuickJumpModal, YeastView } from "./components/views";
 import { ImportXeroContactsModal, SameBeerModal, XeroContactLinkModal, XeroHistoryImport, XeroItemMatchModal, XeroMappingModal, XeroProductMappingModal, XeroStockCompareModal, compareXeroStock, planXeroStockMatch } from "./components/xero";
 import { CATEGORIES, CATEGORY_COLOR, CONSUMABLE_CATEGORIES, buildXeroAuthUrl, findMissingIngredients, latestReading } from "./lib/config";
@@ -524,6 +525,7 @@ function TankLogApp() {
         }
         setFoodSafetyMode(type);
         setBusinessType(type);
+        rememberBrand(type === "juice");
         setJuiceSettings(companyRes.data.juice_settings || {});
         if (type === "juice") setView((v) => (v === "home" ? "juicing" : v));
       }
@@ -975,8 +977,8 @@ function TankLogApp() {
     const company = companyName || "our brewery";
     const what = role === "sales"
       ? "You'll be able to see finished stock, what's in the tanks, the production calendar and Upstock orders with back orders."
-      : "You'll be part of the team in Brewpoint, our brewery app.";
-    return `Hi,\n\nYou're invited to join ${company} on Brewpoint. ${what}\n\nTap this link to set up your login (it works once, just for you):\n${link}\n\nThanks,\n${user?.name || ""}`;
+      : isJuice ? "You'll be part of the team in Pick & Press." : "You'll be part of the team in Brewpoint, our brewery app.";
+    return `Hi,\n\nYou're invited to join ${company} on ${brandName(isJuice)}. ${what}\n\nTap this link to set up your login (it works once, just for you):\n${link}\n\nThanks,\n${user?.name || ""}`;
   };
 
   const updateTeammateRole = async (teammate, newRole) => {
@@ -4998,9 +5000,9 @@ function TankLogApp() {
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "0 6px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, color: "#5C9A3C" }}>
-              <BreworxMark size={26} />
-              <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 13, letterSpacing: "0.1em", textTransform: "uppercase" }}>
-                Brewpoint
+              <BrandMark juice={isJuice} size={26} />
+              <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 13, letterSpacing: "0.1em", textTransform: "uppercase", color: isJuice ? "#B8322A" : undefined }}>
+                {brandName(isJuice)}
               </span>
             </div>
             <button
@@ -6676,6 +6678,7 @@ function TankLogApp() {
                             if (k === businessType || !(await updateCompany({ business_type: k }))) return;
                             setFoodSafetyMode(k);
                             setBusinessType(k);
+                            rememberBrand(k === "juice");
                             setView(k === "juice" ? "juicing" : "home");
                           }} style={{ flex: 1, background: businessType === k ? "#5C9A3C" : "#F5F1E4", border: "none", padding: "9px 6px", fontSize: 12.5, color: businessType === k ? "#16191A" : "#5C6B54", cursor: isOwner ? "pointer" : "default" }}>{label}</button>
                         ))}
