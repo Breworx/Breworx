@@ -22,7 +22,7 @@ import { ExciseReportView, PackagedView } from "./components/excise";
 import { AssembleMixedPackModal, ClearStockModal, FinishedGoodsStockView, MixedPackTypeModal, RepackModal } from "./components/finishedStock";
 import { setFoodSafetyMode } from "./components/foodSafety";
 import { CalibrationModal, FoodSafetyChecklistModal, FoodSafetyDisclaimerModal, FoodSafetyNoteModal, FoodSafetyView, HarvestYeastModal, InternalAuditModal, LabMeasurementModal, LogComplaintModal, LogContractorVisitModal, LogPestCheckModal, LogVerifierVisitModal, MaintenanceModal, MockRecallModal, PestStationsModal, SensoryScoreModal, StaffIllnessModal, StaffTrainingRecordModal, SupplierDocumentsModal, SupplierFormModal, TastingLogModal, TopUpModal, TrainingModal } from "./components/foodSafety";
-import { AiFeedbackReviewModal, AiHelperModal, CHANGELOG, HELP_ARTICLES, HelpGuideModal, LATEST_CHANGELOG_ID, PAGE_TOURS, SALES_HELP_ARTICLES, SALES_TOUR_STEPS, SpotlightTour, TOUR_STEPS, JUICE_TOUR_STEPS, TankQRModal, WhatsNewModal } from "./components/help";
+import { AiFeedbackReviewModal, AiHelperModal, CHANGELOG, HELP_ARTICLES, HelpGuideModal, LATEST_CHANGELOG_ID, PAGE_TOURS, SALES_HELP_ARTICLES, SALES_TOUR_STEPS, SpotlightTour, TOUR_STEPS, JUICE_TOUR_STEPS, JUICE_HELP_ARTICLES, TankQRModal, WhatsNewModal } from "./components/help";
 import { AddInventoryModal, AddPackageTypeModal, AdjustInventoryModal, BulkOpeningStockModal, InventoryDuplicatesPanel, InventoryItemDetail, PackageTypeCard, PackageTypeDetail, StockTakeHistoryModal, StockTakeModal, StockTakeReportModal, SuppliersModal } from "./components/inventory";
 import { BrewPlannerView, backOrderEtas, computeBrewPlan, recipeForSuggestion, suggestionToBatch } from "./components/planner";
 import { HomeAlerts, OrderListModal } from "./components/orderList";
@@ -258,6 +258,8 @@ function TankLogApp() {
     setShowWelcomeTour(false);
     if (isSales) { markTourSeen("welcome-sales"); return; }
     markTourSeen(isJuice ? "welcome-juice" : "welcome");
+    // A juice producer's first look ends on the full user guide to flick through.
+    if (isJuice && !(profile?.toursSeen || []).includes("welcome-juice")) setShowHelpGuide(true);
     try {
       // A brand-new account doesn't need a "what changed" recap on top of
       // the tour it just saw — mark the changelog seen too.
@@ -7682,7 +7684,7 @@ function TankLogApp() {
           }}
         />
       )}
-      {showHelpGuide && <HelpGuideModal articles={isSales ? SALES_HELP_ARTICLES : HELP_ARTICLES} onClose={() => setShowHelpGuide(false)} />}
+      {showHelpGuide && <HelpGuideModal articles={isSales ? SALES_HELP_ARTICLES : isJuice ? JUICE_HELP_ARTICLES : HELP_ARTICLES} onClose={() => setShowHelpGuide(false)} />}
       {showAiHelper && (
         <AiHelperModal
           messages={aiChatMessages}
