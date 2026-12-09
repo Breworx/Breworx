@@ -6679,6 +6679,7 @@ function TankLogApp() {
                       </div>
                     </div>
 
+                    {!isJuice && (<>
                     <div style={{ borderTop: "1px solid #EBE8D6" }} />
 
                     <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: "pointer" }}>
@@ -6714,6 +6715,7 @@ function TankLogApp() {
                         style={{ width: 18, height: 18, accentColor: "#5C9A3C", cursor: "pointer", flexShrink: 0 }}
                       />
                     </label>
+                    </>)}
                   </div>
                 </div>
 
@@ -7174,7 +7176,7 @@ function TankLogApp() {
                   </div>
                 </div>
 
-                {isOwner && (
+                {isOwner && !isJuice && (
                   <div>
                     <div style={{ fontSize: 11, letterSpacing: "0.06em", textTransform: "uppercase", color: "#9BA88A", marginBottom: 10 }}>What Sales can see</div>
                     <div style={{ background: "#FFFFFF", border: "1px solid #DDE0C8", borderRadius: 6, padding: "14px 16px" }}>
