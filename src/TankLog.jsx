@@ -6966,6 +6966,13 @@ function TankLogApp() {
                               {xeroConnection.tenant_name}
                               {xeroConnection.connected_by ? ` · connected by ${xeroConnection.connected_by}` : ""}
                             </div>
+                            <button
+                              onClick={() => { setXeroConnecting(true); window.location.href = buildXeroAuthUrl(profile.companyId); }}
+                              disabled={xeroConnecting}
+                              style={{ background: "none", border: "1px solid #13B5EA", borderRadius: 5, padding: "8px 10px", color: "#0B6E8E", fontSize: 12.5, cursor: "pointer", width: "100%", marginBottom: 12 }}
+                            >
+                              {xeroConnecting ? "Redirecting to Xero…" : "Update Xero permissions (read-only bank lines for Cashflow)"}
+                            </button>
                           </>
                         )}
 
