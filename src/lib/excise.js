@@ -1,4 +1,4 @@
-import { nthWorkingDayFrom } from "./workdays";
+import { nthWorkingDayFrom, isWorkingDay } from "./workdays";
 import { calcABV } from "./brewing";
 import { latestReading } from "./config";
 import { CONTAINERS, packagedVolume, packagingEvents } from "./production";
@@ -169,6 +169,22 @@ export function addMonthsToKey(key, n) {
 export const EXCISE_WORKING_DAYS = 15;
 export const exciseOpenDate = (period) => `${addMonthsToKey(period, 1)}-01`;
 export const exciseDueDate = (period) => nthWorkingDayFrom(exciseOpenDate(period), EXCISE_WORKING_DAYS);
+
+// Payment is due later than the return: by the last working day of the month
+// after the goods were removed. Goods removed in November are paid by
+// 15 January (Customs and Excise Amendment Regulations (No 2) 2026, reg 57B(1)(a)).
+export function excisePaymentDueDate(period) {
+  const [y, m] = period.split("-").map(Number);
+  if (m === 11) return `${y + 1}-01-15`;
+  const next = addMonthsToKey(period, 1);
+  const [ny, nm] = next.split("-").map(Number);
+  const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  for (let d = last; d >= 1; d -= 1) {
+    const iso = `${next}-${String(d).padStart(2, "0")}`;
+    if (isWorkingDay(iso)) return iso;
+  }
+  return `${next}-${String(last).padStart(2, "0")}`;
+}
 
 // Differences this small are rounding, not a real discrepancy.
 export const litresTolerance = (expected) => Math.max(1, Math.abs(expected) * 0.005);

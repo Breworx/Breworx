@@ -6,7 +6,7 @@ import { uid } from "../lib/production";
 import {
   addDays, cashflowSettings, forecast, planEnd, gstDueDate, headline, money, owedSummary, shortDay, shortMonth, simpleMoney, mustPayPlan,
 } from "../lib/cashflow";
-import { exciseRowsForBatches, exciseDueDate, monthKeyFromDate, returnPayable, addMonthsToKey } from "../lib/excise";
+import { exciseRowsForBatches, excisePaymentDueDate, monthKeyFromDate, returnPayable, addMonthsToKey } from "../lib/excise";
 
 // Two series colours, checked for colour-blind separation and contrast on white.
 const C_IN = "#3E7A26"; // money in / bank
@@ -184,8 +184,8 @@ function exciseSchedule(batches, abvMethod, exciseReturns, asOf) {
   });
   const thisKey = asOf.slice(0, 7);
   const out = [];
-  [addMonthsToKey(thisKey, -1), thisKey].forEach((k) => {
-    const due = exciseDueDate(k);
+  [addMonthsToKey(thisKey, -2), addMonthsToKey(thisKey, -1), thisKey].forEach((k) => {
+    const due = excisePaymentDueDate(k);
     if (due < asOf) return;
     const filed = (exciseReturns || []).find((r) => r.period === k);
     const pay = filed ? returnPayable(filed) : null;
@@ -196,7 +196,7 @@ function exciseSchedule(batches, abvMethod, exciseReturns, asOf) {
   const avg = recent.reduce((a, b) => a + b, 0) / 3;
   if (avg > 0) [1, 2, 3].forEach((n) => {
     const k = addMonthsToKey(thisKey, n);
-    out.push({ due: exciseDueDate(k), amount: Math.round(avg), label: `Excise for ${shortMonth(`${k}-01`)} (estimate)`, estimate: true });
+    out.push({ due: excisePaymentDueDate(k), amount: Math.round(avg), label: `Excise for ${shortMonth(`${k}-01`)} (estimate)`, estimate: true });
   });
   return out;
 }
