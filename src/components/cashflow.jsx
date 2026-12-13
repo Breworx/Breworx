@@ -236,7 +236,7 @@ function ItemList({ items, empty }) {
   );
 }
 
-function SimpleView({ h, s, asOf }) {
+function SimpleView({ h, s, asOf, onSave }) {
   const m = simpleMoney(h, s, asOf);
   const [open, setOpen] = useState(null);
   const st = STATUS[m.status];
@@ -258,15 +258,36 @@ function SimpleView({ h, s, asOf }) {
             {m.potShort > 0 && <div style={{ ...sub, color: C_BAD, padding: "0 0 8px 26px" }}>The tax due soon is {money(m.potShort)} more than you've put aside.</div>}
           </>
         )}
+        {(m.fs.held > 0.5 || m.fs.toCome > 0.5 || m.fs.passedOn > 0) && (
+          <>
+            <SumRow sign="−" label="Four Seasons money (not yours)" value={money(m.fs.held)} note={m.fs.toCome > 0.5 ? `Plus ${money(m.fs.toCome)} still to come from customers, which is Four Seasons' too` : "Four Seasons Cider's share of what customers have paid"} onClick={() => toggle("fs")} open={open === "fs"} />
+            {open === "fs" && <FourSeasonsDetail fs={m.fs} onSave={onSave} />}
+          </>
+        )}
         <SumRow sign="−" label="Has to be paid" value={money(m.outTotal)} note={`Bills, rent, payment plans and regular costs due by ${shortDay(m.until)}`} onClick={() => toggle("out")} open={open === "out"} />
         {open === "out" && <ItemList items={m.outs} empty="Nothing due." />}
-        <SumRow sign="+" label="Customers should pay you" value={money(m.inTotal)} note="Invoices due in the next 4 weeks (if they pay on time)" onClick={() => toggle("in")} open={open === "in"} />
+        <SumRow sign="+" label="Customers should pay you" value={money(m.inTotal - m.fsIn)} note={m.fsIn > 0.5 ? `Invoices due in the next 4 weeks, less ${money(m.fsIn)} that's Four Seasons'` : "Invoices due in the next 4 weeks (if they pay on time)"} onClick={() => toggle("in")} open={open === "in"} />
         {open === "in" && <ItemList items={m.ins} empty="No invoices due." />}
         <div style={{ borderTop: `2px solid ${INK}`, marginTop: 2 }} />
         <SumRow sign="=" label="Left to spend" value={money(m.left)} strong note={`On top of sales you haven't invoiced yet. Safety cushion: ${money(s.minBalance)}`} />
       </div>
       <OldDebts m={m} s={s} />
     </>
+  );
+}
+
+function FourSeasonsDetail({ fs, onSave }) {
+  const [v, setV] = useState(String(fs.passedOn || ""));
+  return (
+    <div style={{ padding: "0 0 10px 26px", fontSize: 12.5, color: INK }}>
+      {fs.paidList.map((d) => <div key={d.id} style={{ display: "flex", justifyContent: "space-between", padding: "3px 0" }}><span>Paid · {d.contact}{d.number ? ` · ${d.number}` : ""}</span><span>{money(d.fsPaid)}</span></div>)}
+      {fs.openList.map((d) => <div key={d.id} style={{ display: "flex", justifyContent: "space-between", padding: "3px 0", color: MUTED }}><span>Still to come · {d.contact}{d.number ? ` · ${d.number}` : ""}</span><span>{money(d.fsDue)}</span></div>)}
+      <div style={{ ...sub, margin: "6px 0 4px" }}>Every time one of these is paid, put Four Seasons' share to one side. When you pay it over to Four Seasons, enter the running total here:</div>
+      <div style={{ display: "flex", gap: 6 }}>
+        <input inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} placeholder="Paid over to Four Seasons so far" style={{ flex: 1, padding: "7px 10px", border: "1px solid #DDE0C8", borderRadius: 5, fontSize: 13 }} />
+        <button type="button" onClick={() => onSave({ fsPassedOn: Math.max(0, Number(v) || 0) })} style={{ ...ciderBtn, padding: "6px 12px" }}>Save</button>
+      </div>
+    </div>
   );
 }
 
@@ -407,7 +428,7 @@ function Overview({ h, s, asOf, setTab, excise, onSave }) {
   return (
     <>
       <MustPayCard h={h} s={s} asOf={asOf} excise={excise} onSave={onSave} />
-      <SimpleView h={h} s={s} asOf={asOf} />
+      <SimpleView h={h} s={s} asOf={asOf} onSave={onSave} />
       <button type="button" onClick={() => setMore(!more)} style={{ ...ciderBtn2, width: "100%", marginBottom: 14 }}>{more ? "Hide the detail" : "Show more detail (charts, profit, averages)"}</button>
       {more && (<>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginBottom: 14 }}>

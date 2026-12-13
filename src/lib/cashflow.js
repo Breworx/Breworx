@@ -259,11 +259,11 @@ export function forecast({ data, settings: raw, asOf, excise = [], weeks = 13, u
     if (iso < firstMon) return weeksArr[0];
     return weeksArr.find((w) => iso >= w.from && iso <= w.to) || null;
   };
-  const add = (iso, key, amount, label, kind, overdue = false) => {
+  const add = (iso, key, amount, label, kind, overdue = false, extra = null) => {
     const w = (overdue ? weeksArr[0] : weekFor(iso));
     if (!w || !amount) return;
     w[key] += amount;
-    w.items.push({ label, amount, kind, date: iso, overdue, dir: /^in|In$/.test(key) ? "in" : "out" });
+    w.items.push({ label, amount, kind, date: iso, overdue, dir: /^in|In$/.test(key) ? "in" : "out", ...(extra || {}) });
   };
 
   // Known money owed both ways.
@@ -272,7 +272,7 @@ export function forecast({ data, settings: raw, asOf, excise = [], weeks = 13, u
     const due = d.dueDate || d.date || asOf;
     const late = due < asOf;
     if (late && d.type === "ACCREC" && !s.assumeOverduePaid) return;
-    if (d.type === "ACCREC") add(late ? asOf : due, "inKnown", d.amountDue, `${d.contact}${d.number ? ` · ${d.number}` : ""}`, "invoice", late);
+    if (d.type === "ACCREC") add(late ? asOf : due, "inKnown", d.amountDue, `${d.contact}${d.number ? ` · ${d.number}` : ""}`, "invoice", late, d.fsDue ? { fs: d.fsDue } : null);
     if (d.type === "ACCPAY") {
       if (late && s.overdueBills === "spread") {
         const each = d.amountDue / weeks;
@@ -340,6 +340,20 @@ export function forecast({ data, settings: raw, asOf, excise = [], weeks = 13, u
   return { start, startPot: pot0, startYours: start - pot0, weeks: weeksArr, low, end: weeksArr[weeksArr.length - 1], typical: typ };
 }
 
+// ─── Four Seasons Cider money (invoiced by Double Cone, belongs to Four Seasons) ─
+// held: Four Seasons' share of customer payments already received since fsHeldSince,
+// less anything already passed on. toCome: its share of invoices still unpaid.
+export function fourSeasons(h, s) {
+  const since = s.fsHeldSince || "2026-12-01";
+  const paidList = (h.fsPaid || []).filter((d) => d.fsPaid > 0 && (d.paidOn || d.date || "") >= since);
+  const openList = (h.fsOpen || []);
+  const received = paidList.reduce((a, d) => a + d.fsPaid, 0) + openList.reduce((a, d) => a + (d.fsPaid || 0), 0);
+  const passedOn = Number(s.fsPassedOn) || 0;
+  const held = Math.max(0, received - passedOn);
+  const toCome = openList.reduce((a, d) => a + (d.fsDue || 0), 0);
+  return { since, received, passedOn, held, toCome, paidList, openList };
+}
+
 // ─── The simple sum: bank − tax pot − what must go out soon + what's coming in ─
 // Only uses things we actually know about (bills, plans, regular costs, invoices),
 // not guesses. Tax payments (excise/GST) come out of the tax pot, so they're
@@ -365,7 +379,9 @@ export function simpleMoney(h, s, asOf, days = 28) {
   const outTotal = sum(outs);
   const inTotal = sum(ins);
   const taxTotal = sum(tax);
-  const left = h.bank.total - h.pot.pot - outTotal + inTotal;
+  const fs = fourSeasons(h, s);
+  const fsIn = ins.reduce((t, x) => t + (x.fs || 0), 0);
+  const left = h.bank.total - h.pot.pot - fs.held - outTotal + inTotal - fsIn;
   const status = left >= s.minBalance ? "good" : left >= 0 ? "tight" : "short";
   // Old debts: every bill in Xero that's past its due date, grouped by who it's owed to.
   const overdue = (h.owed.bills || []).filter((b) => b.dueDate && b.dueDate < asOf && b.amountDue > 0.005);
@@ -381,7 +397,7 @@ export function simpleMoney(h, s, asOf, days = 28) {
   // What could go towards old debts right now without dropping under the safety cushion.
   const spareNow = Math.max(0, Math.min(oldTotal - spread, left - s.minBalance));
   const spareIfNoCushion = Math.max(0, Math.min(oldTotal - spread, left));
-  return { days, until, bank: h.bank.total, pot: h.pot.pot, outs, outTotal, ins, inTotal, tax, taxTotal, potShort: Math.max(0, taxTotal - h.pot.pot), left, status, oldDebts, oldTotal, oldCounted: spread, spareNow, spareIfNoCushion, spreading: s.overdueBills === "spread" };
+  return { days, until, bank: h.bank.total, pot: h.pot.pot, fs, fsIn, outs, outTotal, ins, inTotal, tax, taxTotal, potShort: Math.max(0, taxTotal - h.pot.pot), left, status, oldDebts, oldTotal, oldCounted: spread, spareNow, spareIfNoCushion, spreading: s.overdueBills === "spread" };
 }
 
 // ─── Must-pay first: Customs/excise and IRD ─────────────────────────────────
@@ -418,7 +434,8 @@ export function mustPayPlan(h, s, asOf, excise = []) {
   const re = s.exciseAccount ? new RegExp(`^${s.exciseAccount.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") : /excise|savings 51|-51$/i;
   const aside = accts.find((a) => re.test(a.name));
   const asideBal = aside ? Math.max(0, aside.balance) : 0;
-  const elsewhere = Math.max(0, h.bank.total - (aside ? aside.balance : 0));
+  const fsHeld = fourSeasons(h, s).held;
+  const elsewhere = Math.max(0, h.bank.total - (aside ? aside.balance : 0) - fsHeld);
   const daysLeft = daysBetween(asOf, next.due);
   const steps = [];
   let still = Math.max(0, need - asideBal);
@@ -434,14 +451,16 @@ export function mustPayPlan(h, s, asOf, excise = []) {
   const coming = [];
   invoices.forEach((d) => {
     const late = d.dueDate && d.dueDate < asOf;
-    coming.push({ ...d, late });
-    if (still > 0.5) {
-      const move = Math.min(still, d.amountDue);
-      steps.push({ when: late ? "Chase now" : `By ${shortDay(d.dueDate)}`, text: `When ${d.contact} pays ${money(d.amountDue)}${d.number ? ` (${d.number})` : ""}${late ? ", which is overdue" : ""}, move ${money(move)} across.`, amount: move, late });
+    const fsPart = d.fsDue || 0;
+    const ours = Math.max(0, d.amountDue - fsPart);
+    coming.push({ ...d, late, ours });
+    if (still > 0.5 && ours > 0.5) {
+      const move = Math.min(still, ours);
+      steps.push({ when: late ? "Chase now" : `By ${shortDay(d.dueDate)}`, text: `When ${d.contact} pays ${money(d.amountDue)}${d.number ? ` (${d.number})` : ""}${late ? ", which is overdue" : ""}, move ${money(move)} across${fsPart > 0.5 ? ` (keep the other ${money(fsPart)} for Four Seasons)` : ""}.`, amount: move, late });
       still -= move;
     }
   });
-  const comingTotal = coming.reduce((a, d) => a + d.amountDue, 0);
+  const comingTotal = coming.reduce((a, d) => a + d.ours, 0);
   const status = asideBal >= need - 0.5 ? "done" : elsewhere >= need - asideBal - 0.5 ? "canNow" : still <= 0.5 ? "ifPaid" : "short";
   // Later ones: how much to put aside each week from now.
   const later = list.filter((x) => x.due > next.due).slice(0, 6).map((x) => {
@@ -490,5 +509,7 @@ export function headline({ data, settings: raw, asOf, excise }) {
   if (runwayMonths != null) insights.push(`If sales stopped tomorrow, the money that's yours would cover about ${runwayMonths.toFixed(1)} months of normal costs.`);
   const exciseSoon = (excise || []).filter((e) => e.due >= asOf).sort((a, b) => a.due.localeCompare(b.due))[0];
   if (exciseSoon) insights.push(`Next excise payment: about ${money(exciseSoon.amount)} due ${shortDay(exciseSoon.due)} (${exciseSoon.label}).`);
-  return { bank, pnl, pot, yours, owed, fc, avgCosts, avgSales, avgProfit, avgCashChange, runwayMonths, insights };
+  const fsOpen = (data?.open || []).filter((d) => d.type === "ACCREC" && d.fsTotal > 0);
+  const fsPaid = (data?.paid || []).filter((d) => d.type === "ACCREC" && d.fsTotal > 0);
+  return { bank, pnl, pot, yours, owed, fc, avgCosts, avgSales, avgProfit, avgCashChange, runwayMonths, insights, fsOpen, fsPaid };
 }

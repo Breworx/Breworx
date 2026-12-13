@@ -424,6 +424,30 @@ Deno.serve(async (req) => {
       const open = await invoices(`Status=="AUTHORISED"`);
       const drafts = await invoices(`Status=="DRAFT" AND Type=="ACCREC"`, 5);
       const paid = await invoices(`Status=="PAID" AND ${sinceWhere}`);
+      // Four Seasons Cider money: sales invoices with lines coded to FS2xx belong to
+      // Four Seasons, not Double Cone. Read full invoices (with lines) to find that share.
+      const fsSince = new Date(now.getTime() - 120 * 86400000);
+      const fsWhere = `Type=="ACCREC" AND (Status=="AUTHORISED" OR (Status=="PAID" AND Date>=DateTime(${fsSince.getUTCFullYear()},${fsSince.getUTCMonth() + 1},${fsSince.getUTCDate()})))`;
+      const fsById = {};
+      for (let page = 1; page <= 10; page += 1) {
+        const r = await xeroFetch(`Invoices?where=${encodeURIComponent(fsWhere)}&page=${page}`, accessToken, tenantId);
+        if (!r.ok) { warnings.push(`Invoice lines: ${r.status}`); break; }
+        const list = r.data.Invoices || [];
+        list.forEach((d) => {
+          const fs = (d.LineItems || []).filter((l) => /^FS2/i.test(l.AccountCode || "")).reduce((a, l) => a + (Number(l.LineAmount) || 0) + (d.LineAmountTypes === "Exclusive" ? (Number(l.TaxAmount) || 0) : 0), 0);
+          if (fs > 0.005) fsById[d.InvoiceID] = Math.round(fs * 100) / 100;
+        });
+        if (list.length < 100) break;
+      }
+      const addFs = (d) => {
+        const fs = fsById[d.id];
+        if (!fs) return d;
+        const share = d.total > 0 ? fs / d.total : 0;
+        return { ...d, fsTotal: fs, fsDue: Math.round(d.amountDue * share * 100) / 100, fsPaid: Math.round(d.amountPaid * share * 100) / 100 };
+      };
+      open.splice(0, open.length, ...open.map(addFs));
+      paid.splice(0, paid.length, ...paid.map(addFs));
+
       let repeating = [];
       const rep = await xeroFetch("RepeatingInvoices", accessToken, tenantId);
       if (rep.ok) {
