@@ -190,7 +190,7 @@ function exciseSchedule(batches, abvMethod, exciseReturns, asOf) {
     const filed = (exciseReturns || []).find((r) => r.period === k);
     const pay = filed ? returnPayable(filed) : null;
     const amount = pay ? pay.total : byMonth[k] || 0;
-    if (amount > 0) out.push({ due, amount: Math.round(amount), label: `Excise for ${shortMonth(`${k}-01`)}${pay ? "" : k === thisKey ? " (packaged so far)" : ""}`, estimate: !pay });
+    if (amount > 0) out.push({ due, amount: pay ? Math.round(amount * 100) / 100 : Math.round(amount), label: `Excise for ${shortMonth(`${k}-01`)}${pay ? "" : k === thisKey ? " (packaged so far)" : ""}`, estimate: !pay });
   });
   const recent = [1, 2, 3].map((n) => byMonth[addMonthsToKey(thisKey, -n)] || 0);
   const avg = recent.reduce((a, b) => a + b, 0) / 3;
