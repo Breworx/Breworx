@@ -4,7 +4,7 @@ import { NumberField, TextField, SelectField } from "./ui";
 import { ciderCard, ciderHead, ciderNote, ciderWarn, ciderBtn, ciderBtn2, grid2 } from "./cider";
 import { uid } from "../lib/production";
 import {
-  addDays, cashflowSettings, forecast, planEnd, gstDueDate, headline, money, owedSummary, shortDay, shortMonth,
+  addDays, cashflowSettings, forecast, planEnd, gstDueDate, headline, money, owedSummary, shortDay, shortMonth, simpleMoney,
 } from "../lib/cashflow";
 import { exciseRowsForBatches, exciseDueDate, monthKeyFromDate, returnPayable, addMonthsToKey } from "../lib/excise";
 
@@ -202,10 +202,81 @@ function exciseSchedule(batches, abvMethod, exciseReturns, asOf) {
 }
 
 // ─── Tabs ───────────────────────────────────────────────────────────────────
-function Overview({ h, s, asOf, setTab }) {
-  const fc = h.fc;
+// ─── The simple view: one sum, in plain words ───────────────────────────────
+const STATUS = {
+  good: { bg: "#EAF3E2", edge: "#5C9A3C", title: "You're OK", line: (left, min) => `After everything due in the next 4 weeks you'd still have ${money(left)} to play with. That's above your ${money(min)} safety cushion.` },
+  tight: { bg: "#FBF3DC", edge: "#C9A227", title: "It's tight", line: (left, min) => `You can cover the next 4 weeks, but you'd only have ${money(left)} spare, under your ${money(min)} safety cushion. Hold off on anything that can wait.` },
+  short: { bg: "#F8E4DD", edge: C_BAD, title: "You're short", line: (left) => `If nothing else comes in, you'd be ${money(-left)} short over the next 4 weeks. Chase what customers owe you, or move a payment.` },
+};
+
+function SumRow({ sign, label, value, note, strong, onClick, open }) {
+  return (
+    <div onClick={onClick} style={{ display: "flex", alignItems: "baseline", gap: 10, padding: "10px 0", borderTop: `1px solid ${GRID}`, cursor: onClick ? "pointer" : "default" }}>
+      <div style={{ width: 16, fontFamily: "'Oswald', sans-serif", fontSize: 18, color: sign === "−" ? C_BAD : sign === "+" ? C_IN : INK }}>{sign}</div>
+      <div style={{ flex: 1 }}>
+        <div style={{ fontSize: strong ? 15 : 14, fontWeight: strong ? 700 : 500, color: INK }}>{label}{onClick ? <span style={{ color: MUTED, fontWeight: 400 }}> {open ? "▲" : "▼"}</span> : null}</div>
+        {note && <div style={{ ...sub, marginTop: 2 }}>{note}</div>}
+      </div>
+      <div style={{ fontFamily: "'Oswald', sans-serif", fontSize: strong ? 24 : 19, color: INK, whiteSpace: "nowrap" }}>{value}</div>
+    </div>
+  );
+}
+
+function ItemList({ items, empty }) {
+  if (!items.length) return <div style={{ ...sub, padding: "4px 0 8px 26px" }}>{empty}</div>;
+  return (
+    <div style={{ padding: "0 0 8px 26px" }}>
+      {items.map((it, i) => (
+        <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12.5, color: INK, padding: "3px 0" }}>
+          <span>{it.overdue ? "Overdue" : shortDay(it.date)} · {it.label.replace(/ \(plan\)$/, "")}</span>
+          <span style={{ whiteSpace: "nowrap" }}>{money(it.amount)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SimpleView({ h, s, asOf }) {
+  const m = simpleMoney(h, s, asOf);
+  const [open, setOpen] = useState(null);
+  const st = STATUS[m.status];
+  const toggle = (k) => setOpen(open === k ? null : k);
   return (
     <>
+      <div style={{ background: st.bg, borderLeft: `5px solid ${st.edge}`, borderRadius: 6, padding: "14px 16px", marginBottom: 14 }}>
+        <div style={{ fontFamily: "'Oswald', sans-serif", fontSize: 24, color: INK }}>{st.title}</div>
+        <div style={{ fontSize: 14, color: INK, lineHeight: 1.5, marginTop: 4 }}>{st.line(m.left, s.minBalance)}</div>
+      </div>
+      <div style={ciderCard}>
+        <div style={ciderHead}>Your money, next 4 weeks</div>
+        <div style={{ ...sub, marginBottom: 4 }}>Tap a line to see what's in it.</div>
+        <SumRow sign="" label="In the bank now" value={money(m.bank)} note={h.bank.live ? "All your business accounts, live from the bank" : "All your business accounts, from Xero"} />
+        <SumRow sign="−" label="Tax money (not yours)" value={money(m.pot)} note={`${s.setAsidePct}% of what's come in, kept for excise and GST`} onClick={() => toggle("tax")} open={open === "tax"} />
+        {open === "tax" && (
+          <>
+            <ItemList items={m.tax} empty="No excise or GST due in the next 4 weeks." />
+            {m.potShort > 0 && <div style={{ ...sub, color: C_BAD, padding: "0 0 8px 26px" }}>The tax due soon is {money(m.potShort)} more than you've put aside.</div>}
+          </>
+        )}
+        <SumRow sign="−" label="Has to be paid" value={money(m.outTotal)} note={`Bills, rent, payment plans and regular costs due by ${shortDay(m.until)}`} onClick={() => toggle("out")} open={open === "out"} />
+        {open === "out" && <ItemList items={m.outs} empty="Nothing due." />}
+        <SumRow sign="+" label="Customers should pay you" value={money(m.inTotal)} note="Invoices due in the next 4 weeks (if they pay on time)" onClick={() => toggle("in")} open={open === "in"} />
+        {open === "in" && <ItemList items={m.ins} empty="No invoices due." />}
+        <div style={{ borderTop: `2px solid ${INK}`, marginTop: 2 }} />
+        <SumRow sign="=" label="Left to spend" value={money(m.left)} strong note={`On top of sales you haven't invoiced yet. Safety cushion: ${money(s.minBalance)}`} />
+      </div>
+    </>
+  );
+}
+
+function Overview({ h, s, asOf, setTab }) {
+  const fc = h.fc;
+  const [more, setMore] = useState(false);
+  return (
+    <>
+      <SimpleView h={h} s={s} asOf={asOf} />
+      <button type="button" onClick={() => setMore(!more)} style={{ ...ciderBtn2, width: "100%", marginBottom: 14 }}>{more ? "Hide the detail" : "Show more detail (charts, profit, averages)"}</button>
+      {more && (<>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginBottom: 14 }}>
         <Tile icon={Landmark} label={h.bank.live ? "In the bank (live)" : "In the bank"} value={money(h.bank.total)} note={h.bank.accounts.map((a) => `${a.name} ${money(a.balance)}`).join(" · ") + (h.bank.live ? ` · Xero shows ${money(h.bank.xeroTotal)}` : " · from Xero; link your bank in Settings for live")} />
         <Tile icon={PiggyBank} label={`Tax pot (${s.setAsidePct}%)`} value={money(h.pot.pot)} note={`${s.setAsidePct}% of ${money(h.pot.received)} received since ${shortDay(h.pot.start)}`} />
@@ -235,6 +306,7 @@ function Overview({ h, s, asOf, setTab }) {
           <LineChart labels={h.bank.history.map((x) => x.label)} series={[{ name: "Bank", color: C_IN, values: h.bank.history.map((x) => x.value) }]} height={190} />
         </div>
       )}
+      </>)}
       <div style={ciderNote}>Updated from Xero {shortDay(asOf)}. Everything is read-only, so nothing changes in Xero.</div>
     </>
   );
@@ -654,7 +726,7 @@ export function CashflowView({ data: xeroData, loading, error, onRefresh, settin
       {data?.warnings?.length > 0 && <div style={{ ...ciderNote, marginBottom: 10 }}>Some Xero data couldn't be read ({data.warnings.join("; ")}). The rest still works.</div>}
       {h && (
         <>
-          <Tabs tab={tab} setTab={setTab} tabs={[["overview", "Overview"], ["forecast", "Forecast"], ["owed", "Owed"], ["profit", "Profit"], ["whatif", "What if"], ["settings", "Settings"]]} />
+          <Tabs tab={tab} setTab={setTab} tabs={[["overview", "Summary"], ["forecast", "Next 13 weeks"], ["owed", "Who owes who"], ["profit", "Profit"], ["whatif", "What if"], ["settings", "Settings"]]} />
           {tab === "overview" && <Overview h={h} s={s} asOf={asOf} setTab={setTab} />}
           {tab === "forecast" && <ForecastTab h={h} s={s} onSave={save} />}
           {tab === "owed" && <OwedTab data={data} asOf={asOf} />}
