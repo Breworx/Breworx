@@ -81,33 +81,36 @@ Deno.serve(async (req) => {
       const bs2 = await xero(`Reports/BalanceSheet?date=${new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10)}&periods=11&timeframe=MONTH`, at, tenant);
       out.xeroBalanceSheetPrev = bs2.error ? bs2 : bs2.Reports?.[0];
       // These may be outside the granted scopes; record what happens.
-      const bt = await xero("BankTransactions?page=1", at, tenant);
+      const since = "where=" + encodeURIComponent("Date>=DateTime(2024,12,01)");
+      const bt = await xero(`BankTransactions?${since}&page=1`, at, tenant);
       out.xeroBankTxProbe = bt.error ? bt : { count: (bt.BankTransactions || []).length };
       if (!bt.error) {
         const all: any[] = [];
-        for (let p = 1; p <= 40; p++) {
-          const r = p === 1 ? bt : await xero(`BankTransactions?page=${p}`, at, tenant);
+        for (let p = 1; p <= 80; p++) {
+          const r = p === 1 ? bt : await xero(`BankTransactions?${since}&page=${p}`, at, tenant);
           const items = r.BankTransactions || [];
-          all.push(...items.map((b: any) => ({ id: b.BankTransactionID, type: b.Type, acct: b.BankAccount?.Code || b.BankAccount?.Name, d: b.DateString?.slice(0, 10), total: b.Total, rec: b.IsReconciled, status: b.Status, contact: b.Contact?.Name, ref: b.Reference })));
+          all.push(...items.map((b: any) => ({ id: b.BankTransactionID, type: b.Type, acct: b.BankAccount?.Name, d: b.DateString?.slice(0, 10), total: b.Total, rec: b.IsReconciled, status: b.Status, contact: b.Contact?.Name, ref: b.Reference, lines: (b.LineItems || []).map((l: any) => ({ code: l.AccountCode, amt: l.LineAmount, desc: (l.Description || "").slice(0, 80) })) })));
           if (items.length < 100) break;
         }
         out.xeroBankTx = all;
       }
-      const pay = await xero("Payments?page=1", at, tenant);
+      const acctMap = await xero("Accounts", at, tenant);
+      out.xeroAccounts = acctMap.error ? acctMap : (acctMap.Accounts || []).map((a: any) => ({ code: a.Code, name: a.Name, type: a.Type }));
+      const pay = await xero(`Payments?${since}&page=1`, at, tenant);
       out.xeroPaymentsProbe = pay.error ? pay : { count: (pay.Payments || []).length };
       if (!pay.error) {
         const all: any[] = [];
-        for (let p = 1; p <= 40; p++) {
-          const r = p === 1 ? pay : await xero(`Payments?page=${p}`, at, tenant);
+        for (let p = 1; p <= 80; p++) {
+          const r = p === 1 ? pay : await xero(`Payments?${since}&page=${p}`, at, tenant);
           const items = r.Payments || [];
-          all.push(...items.map((b: any) => ({ id: b.PaymentID, type: b.PaymentType, acct: b.Account?.Code, d: b.Date ? new Date(Number(String(b.Date).match(/\d+/)?.[0])).toISOString().slice(0, 10) : null, amt: b.Amount, rec: b.IsReconciled, status: b.Status, inv: b.Invoice?.InvoiceNumber, contact: b.Invoice?.Contact?.Name })));
+          all.push(...items.map((b: any) => ({ id: b.PaymentID, type: b.PaymentType, acct: b.Account?.Code, acctId: b.Account?.AccountID, d: b.Date ? new Date(Number(String(b.Date).match(/\d+/)?.[0])).toISOString().slice(0, 10) : null, amt: b.Amount, rec: b.IsReconciled, status: b.Status, inv: b.Invoice?.InvoiceNumber, contact: b.Invoice?.Contact?.Name })));
           if (items.length < 100) break;
         }
         out.xeroPayments = all;
       }
-      const tr = await xero("BankTransfers", at, tenant);
-      out.xeroTransfers = tr.error ? tr : (tr.BankTransfers || []).map((b: any) => ({ from: b.FromBankAccount?.Code, to: b.ToBankAccount?.Code, amt: b.Amount, d: b.DateString?.slice(0, 10) }));
-      const summ = await xero(`Reports/BankSummary?fromDate=${new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10)}&toDate=${today}`, at, tenant);
+      const tr = await xero(`BankTransfers?${since}`, at, tenant);
+      out.xeroTransfers = tr.error ? tr : (tr.BankTransfers || []).map((b: any) => ({ from: b.FromBankAccount?.Name, to: b.ToBankAccount?.Name, amt: b.Amount, d: b.DateString?.slice(0, 10) }));
+      const summ = await xero(`Reports/BankSummary?fromDate=2024-12-01&toDate=${today}`, at, tenant);
       out.xeroBankSummary = summ.error ? summ : summ.Reports?.[0];
     }
     await sb.from("bank_audit_runs").update({ result: out }).eq("id", run);
