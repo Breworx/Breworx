@@ -1681,7 +1681,8 @@ function TankLogApp() {
   const [xeroNeedsReconnect, setXeroNeedsReconnect] = useState(false);
   const callBank = useCallback(async (action, extra) => {
     const token = await getAuthToken();
-    const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/akahu`, {
+    const fn = action === "audit" ? "bank-audit" : "akahu";
+    const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/${fn}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, apikey: import.meta.env.VITE_SUPABASE_ANON_KEY },
       body: JSON.stringify({ action, ...extra }),

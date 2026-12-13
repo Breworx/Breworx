@@ -596,8 +596,10 @@ function BankCard({ bank, s, onSave }) {
           ))}
           <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
             <button type="button" onClick={bank.reload} style={ciderBtn2}>Refresh balances</button>
+            <button type="button" disabled={busy} onClick={async () => { setBusy(true); setMsg(""); const r = await bank.call("audit").catch((e) => ({ error: String(e) })); setBusy(false); setMsg(r?.error ? r.error : "Done. Ask Claude to look at the bank vs Xero comparison."); }} style={ciderBtn2}>{busy ? "Comparing… (up to a minute)" : "Compare bank with Xero"}</button>
             <button type="button" onClick={async () => { await bank.call("disconnect"); onSave({ bankAccountIds: null }, true); bank.reload(); }} style={ciderBtn2}>Unlink</button>
           </div>
+          {msg && <div style={{ ...ciderNote, marginTop: 8 }}>{msg}</div>}
         </>
       )}
     </div>
