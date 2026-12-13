@@ -358,7 +358,7 @@ export function simpleMoney(h, s, asOf, days = 28) {
     if (it.kind === "bill" && /old bill, spread/.test(it.label)) { if (it.date <= until) spread += it.amount; return; }
     outs.push(it);
   });
-  if (spread > 0.5) outs.push({ label: "Old unpaid bills (a share of them)", amount: spread, date: asOf, kind: "bill" });
+  if (spread > 0.5) outs.push({ label: "Catching up on old debts (this month's share)", amount: spread, date: asOf, kind: "bill" });
   const byDate = (a, b) => (a.date || "").localeCompare(b.date || "");
   outs.sort(byDate); ins.sort(byDate); tax.sort(byDate);
   const sum = (a) => a.reduce((t, x) => t + x.amount, 0);
@@ -367,7 +367,21 @@ export function simpleMoney(h, s, asOf, days = 28) {
   const taxTotal = sum(tax);
   const left = h.bank.total - h.pot.pot - outTotal + inTotal;
   const status = left >= s.minBalance ? "good" : left >= 0 ? "tight" : "short";
-  return { days, until, bank: h.bank.total, pot: h.pot.pot, outs, outTotal, ins, inTotal, tax, taxTotal, potShort: Math.max(0, taxTotal - h.pot.pot), left, status };
+  // Old debts: every bill in Xero that's past its due date, grouped by who it's owed to.
+  const overdue = (h.owed.bills || []).filter((b) => b.dueDate && b.dueDate < asOf && b.amountDue > 0.005);
+  const bySupplier = {};
+  overdue.forEach((b) => {
+    const c = (bySupplier[b.contact] = bySupplier[b.contact] || { contact: b.contact, total: 0, oldest: b.dueDate, bills: [] });
+    c.total += b.amountDue;
+    if (b.dueDate < c.oldest) c.oldest = b.dueDate;
+    c.bills.push(b);
+  });
+  const oldDebts = Object.values(bySupplier).map((c) => ({ ...c, daysLate: daysBetween(c.oldest, asOf) })).sort((a, b) => a.oldest.localeCompare(b.oldest));
+  const oldTotal = sum(oldDebts.map((c) => ({ amount: c.total })));
+  // What could go towards old debts right now without dropping under the safety cushion.
+  const spareNow = Math.max(0, Math.min(oldTotal - spread, left - s.minBalance));
+  const spareIfNoCushion = Math.max(0, Math.min(oldTotal - spread, left));
+  return { days, until, bank: h.bank.total, pot: h.pot.pot, outs, outTotal, ins, inTotal, tax, taxTotal, potShort: Math.max(0, taxTotal - h.pot.pot), left, status, oldDebts, oldTotal, oldCounted: spread, spareNow, spareIfNoCushion, spreading: s.overdueBills === "spread" };
 }
 
 // ─── Headline numbers & plain-English insights ──────────────────────────────

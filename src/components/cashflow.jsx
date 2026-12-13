@@ -265,7 +265,56 @@ function SimpleView({ h, s, asOf }) {
         <div style={{ borderTop: `2px solid ${INK}`, marginTop: 2 }} />
         <SumRow sign="=" label="Left to spend" value={money(m.left)} strong note={`On top of sales you haven't invoiced yet. Safety cushion: ${money(s.minBalance)}`} />
       </div>
+      <OldDebts m={m} s={s} />
     </>
+  );
+}
+
+function OldDebts({ m, s }) {
+  const [open, setOpen] = useState(null);
+  if (!m.oldDebts.length) return null;
+  const left = m.oldTotal - m.oldCounted;
+  return (
+    <div style={{ ...ciderCard, borderLeft: `5px solid ${C_BAD}` }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+        <div style={ciderHead}>Old debts to catch up</div>
+        <div style={{ fontFamily: "'Oswald', sans-serif", fontSize: 24, color: C_BAD }}>{money(m.oldTotal)}</div>
+      </div>
+      <div style={{ fontSize: 13.5, color: INK, lineHeight: 1.5, marginBottom: 8 }}>
+        {m.oldDebts.length === 1 ? "One supplier is" : `${m.oldDebts.length} suppliers are`} waiting on bills that are past due in Xero.
+        {m.spreading && m.oldCounted > 0.5 ? ` The sum above already pays ${money(m.oldCounted)} of this over the next 4 weeks.` : ""}
+      </div>
+      <div style={{ background: m.spareNow > 0.5 ? "#EAF3E2" : "#FBF3DC", borderRadius: 5, padding: "10px 12px", fontSize: 13.5, color: INK, lineHeight: 1.5, marginBottom: 10 }}>
+        {m.spareNow > 0.5
+          ? <>You could pay about <b>{money(m.spareNow)}</b> more off these now and still keep your {money(s.minBalance)} cushion.</>
+          : m.spareIfNoCushion > 0.5
+            ? <>Paying more right now would eat into your {money(s.minBalance)} cushion. If you're happy to dip into it, you could pay up to <b>{money(m.spareIfNoCushion)}</b>.</>
+            : <>There's nothing spare to pay extra right now. Ring the oldest ones below and agree a small weekly amount, so they know it's coming.</>}
+      </div>
+      <div style={{ ...sub, marginBottom: 4 }}>Oldest first. Tap a supplier to see the bills.</div>
+      {m.oldDebts.map((c) => (
+        <div key={c.contact}>
+          <div onClick={() => setOpen(open === c.contact ? null : c.contact)} style={{ display: "flex", justifyContent: "space-between", gap: 8, borderTop: `1px solid ${GRID}`, padding: "9px 0", cursor: "pointer" }}>
+            <div>
+              <div style={{ fontSize: 14, fontWeight: 600, color: INK }}>{c.contact} <span style={{ color: MUTED, fontWeight: 400 }}>{open === c.contact ? "▲" : "▼"}</span></div>
+              <div style={sub}>{c.daysLate > 60 ? `${Math.round(c.daysLate / 30)} months late` : `${c.daysLate} days late`} · {c.bills.length} bill{c.bills.length > 1 ? "s" : ""}</div>
+            </div>
+            <div style={{ fontFamily: "'Oswald', sans-serif", fontSize: 18, color: INK, whiteSpace: "nowrap" }}>{money(c.total)}</div>
+          </div>
+          {open === c.contact && (
+            <div style={{ padding: "0 0 8px 12px" }}>
+              {c.bills.map((b, i) => (
+                <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12.5, color: INK, padding: "3px 0" }}>
+                  <span>{b.number || "Bill"} · was due {shortDay(b.dueDate)}</span>
+                  <span>{money(b.amountDue)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+      {left > 0.5 && <div style={{ ...sub, marginTop: 6 }}>Still to find after the next 4 weeks: {money(left)}. You can change how old debts are counted in Settings.</div>}
+    </div>
   );
 }
 
