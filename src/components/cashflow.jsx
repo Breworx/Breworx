@@ -4,7 +4,7 @@ import { NumberField, TextField, SelectField } from "./ui";
 import { ciderCard, ciderHead, ciderNote, ciderWarn, ciderBtn, ciderBtn2, grid2 } from "./cider";
 import { uid } from "../lib/production";
 import {
-  addDays, cashflowSettings, forecast, planEnd, gstDueDate, headline, money, owedSummary, shortDay, shortMonth, simpleMoney,
+  addDays, cashflowSettings, forecast, planEnd, gstDueDate, headline, money, owedSummary, shortDay, shortMonth, simpleMoney, mustPayPlan,
 } from "../lib/cashflow";
 import { exciseRowsForBatches, exciseDueDate, monthKeyFromDate, returnPayable, addMonthsToKey } from "../lib/excise";
 
@@ -318,11 +318,95 @@ function OldDebts({ m, s }) {
   );
 }
 
-function Overview({ h, s, asOf, setTab }) {
+const MP_STATUS = {
+  done: { bg: "#EAF3E2", edge: "#5C9A3C", title: "Covered", line: "The money is already set aside. Pay it on or before the due date." },
+  canNow: { bg: "#EAF3E2", edge: "#5C9A3C", title: "You can cover it now", line: "Move the money across today so it's safe." },
+  ifPaid: { bg: "#FBF3DC", edge: "#C9A227", title: "Covered once customers pay", line: "Follow the steps as each payment lands. If anyone's late, ring them straight away." },
+  short: { bg: "#F8E4DD", edge: C_BAD, title: "Not enough coming in yet", line: "Do the steps below, chase every overdue customer today, and ring Customs before the due date. Don't let it slip past without talking to them." },
+};
+
+function MustPayCard({ h, s, asOf, excise, onSave }) {
+  const p = mustPayPlan(h, s, asOf, excise);
+  const [edit, setEdit] = useState(false);
+  const [amt, setAmt] = useState("");
+  if (!p) return null;
+  const st = MP_STATUS[p.status];
+  const n = p.next;
+  const saveAmt = () => {
+    const v = Number(amt);
+    if (!(v > 0)) return;
+    onSave({ mustPayAmounts: { ...(s.mustPayAmounts || {}), [n.key]: Math.round(v * 100) / 100 } });
+    setEdit(false);
+  };
+  return (
+    <div style={{ ...ciderCard, borderLeft: `6px solid ${st.edge}`, padding: 0, overflow: "hidden" }}>
+      <div style={{ background: "#2A3324", color: "#F5F1E4", padding: "8px 14px", fontSize: 11.5, letterSpacing: "0.08em", textTransform: "uppercase" }}>Must pay first · {n.who}</div>
+      <div style={{ padding: "12px 14px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
+          <div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: INK }}>{n.label.replace(/ \(estimate\)$/, "")}{p.sameDay.length > 1 ? ` + ${p.sameDay.length - 1} more` : ""}</div>
+            <div style={sub}>Due {shortDay(n.due)} · {p.daysLeft <= 0 ? "today" : `${p.daysLeft} day${p.daysLeft === 1 ? "" : "s"} away`}{n.estimate ? " · worked out from your packaging" : ""}</div>
+          </div>
+          <div style={{ fontFamily: "'Oswald', sans-serif", fontSize: 30, color: INK, whiteSpace: "nowrap" }}>{money(p.need)}</div>
+        </div>
+        {n.editable && (
+          edit ? (
+            <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+              <input inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} placeholder={`What Customs wants for ${n.label.replace(/ \(estimate\)$/, "")}`} style={{ flex: 1, padding: "8px 10px", border: "1px solid #DDE0C8", borderRadius: 5, fontSize: 14 }} />
+              <button type="button" onClick={saveAmt} style={{ ...ciderBtn, padding: "6px 12px" }}>Save</button>
+            </div>
+          ) : (
+            <button type="button" onClick={() => { setAmt(String(n.amount)); setEdit(true); }} style={{ background: "none", border: "none", padding: 0, marginTop: 6, color: "#2F6DB5", fontSize: 12.5, cursor: "pointer" }}>Not the right amount? Change it</button>
+          )
+        )}
+        {p.sameDay.length > 1 && p.sameDay.map((x) => <div key={x.key} style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, color: INK, paddingTop: 4 }}><span>{shortDay(x.due)} · {x.label.replace(/ \(estimate\)$/, "")}</span><span>{money(x.amount)}</span></div>)}
+        <div style={{ background: st.bg, borderRadius: 5, padding: "10px 12px", marginTop: 10 }}>
+          <div style={{ fontWeight: 700, fontSize: 14.5, color: INK }}>{st.title}{p.status === "short" ? `: ${money(p.short)} still to find` : ""}</div>
+          <div style={{ fontSize: 13, color: INK, lineHeight: 1.45, marginTop: 2 }}>{st.line}</div>
+        </div>
+        <div style={{ marginTop: 10 }}>
+          <SumLine label={`Already in ${p.aside ? p.aside.name : "your excise account"}`} value={money(p.asideBal)} />
+          <SumLine label="In your other accounts now" value={money(p.elsewhere)} />
+          <SumLine label={`Customers due to pay by ${shortDay(n.due)}`} value={money(p.comingTotal)} />
+        </div>
+        {p.steps.length > 0 && (
+          <div style={{ marginTop: 10 }}>
+            <div style={{ ...ciderHead, fontSize: 13, marginBottom: 4 }}>The plan</div>
+            {p.steps.map((x, i) => (
+              <div key={i} style={{ display: "flex", gap: 10, padding: "7px 0", borderTop: `1px solid ${GRID}` }}>
+                <div style={{ width: 22, height: 22, borderRadius: 11, background: x.late ? C_BAD : "#5C9A3C", color: "#fff", fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{i + 1}</div>
+                <div style={{ fontSize: 13.5, color: INK, lineHeight: 1.45 }}><b>{x.when}:</b> {x.text}</div>
+              </div>
+            ))}
+          </div>
+        )}
+        {p.later.length > 0 && (
+          <div style={{ marginTop: 10 }}>
+            <div style={{ ...ciderHead, fontSize: 13, marginBottom: 4 }}>Coming up after that</div>
+            {p.later.map((x) => (
+              <div key={x.key} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 12.5, color: INK, padding: "4px 0", borderTop: `1px solid ${GRID}` }}>
+                <span>{shortDay(x.due)} · {x.label.replace(/ \(estimate\)$/, "")}{x.estimate ? " (est.)" : ""}</span>
+                <span style={{ whiteSpace: "nowrap" }}>{money(x.amount)}</span>
+              </div>
+            ))}
+            <div style={{ ...sub, marginTop: 4 }}>Easiest habit: every time a customer pays, move {s.setAsidePct}% straight into {p.aside ? p.aside.name : "your excise account"}.</div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SumLine({ label, value }) {
+  return <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: INK, padding: "3px 0" }}><span>{label}</span><span style={{ fontWeight: 600 }}>{value}</span></div>;
+}
+
+function Overview({ h, s, asOf, setTab, excise, onSave }) {
   const fc = h.fc;
   const [more, setMore] = useState(false);
   return (
     <>
+      <MustPayCard h={h} s={s} asOf={asOf} excise={excise} onSave={onSave} />
       <SimpleView h={h} s={s} asOf={asOf} />
       <button type="button" onClick={() => setMore(!more)} style={{ ...ciderBtn2, width: "100%", marginBottom: 14 }}>{more ? "Hide the detail" : "Show more detail (charts, profit, averages)"}</button>
       {more && (<>
@@ -776,7 +860,7 @@ export function CashflowView({ data: xeroData, loading, error, onRefresh, settin
       {h && (
         <>
           <Tabs tab={tab} setTab={setTab} tabs={[["overview", "Summary"], ["forecast", "Next 13 weeks"], ["owed", "Who owes who"], ["profit", "Profit"], ["whatif", "What if"], ["settings", "Settings"]]} />
-          {tab === "overview" && <Overview h={h} s={s} asOf={asOf} setTab={setTab} />}
+          {tab === "overview" && <Overview h={h} s={s} asOf={asOf} setTab={setTab} excise={excise} onSave={save} />}
           {tab === "forecast" && <ForecastTab h={h} s={s} onSave={save} />}
           {tab === "owed" && <OwedTab data={data} asOf={asOf} />}
           {tab === "profit" && <ProfitTab h={h} s={s} />}
