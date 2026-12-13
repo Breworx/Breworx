@@ -12,6 +12,8 @@
 //   - "createDraftInvoice" → same, but left as a DRAFT to check in Xero first (the cider recharge).
 //                       A separate action so an older deployment refuses it instead of approving it.
 //   - "createDraftBill"  → a DRAFT supplier bill (ACCPAY), e.g. fruit bought in by a juice producer.
+//   - "cashflowData"     → read-only: monthly balance sheet + P&L (12 months), open invoices and
+//                          bills, draft sales invoices, recently paid invoices/bills, repeating invoices.
 //
 // Uses the same secrets as xero-callback:
 //   XERO_CLIENT_ID, XERO_CLIENT_SECRET
@@ -78,6 +80,13 @@ async function xeroFetch(path, accessToken, tenantId, options = {}) {
   });
   const data = await res.json();
   return { ok: res.ok, status: res.status, data };
+}
+
+// Xero's JSON dates look like "/Date(1702252800000+0000)/".
+function xeroDate(v) {
+  const m = String(v || "").match(/Date\((\d+)/);
+  if (!m) return String(v || "").slice(0, 10) || null;
+  return new Date(Number(m[1])).toISOString().slice(0, 10);
 }
 
 async function ensureAdjustmentContact(accessToken, tenantId) {
@@ -373,6 +382,60 @@ Deno.serve(async (req) => {
       });
       if (!res.ok) return json({ error: "Xero rejected the bill", detail: res.data }, 400);
       return json({ success: true, contactId: supplierId, billId: res.data.Invoices && res.data.Invoices[0] ? res.data.Invoices[0].InvoiceID : null });
+    }
+
+    if (action === "cashflowData") {
+      const pad = (n) => String(n).padStart(2, "0");
+      const iso = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+      const now = new Date();
+      const todayIso = iso(now);
+      const monthStart = `${todayIso.slice(0, 8)}01`;
+      const since = new Date(now.getTime() - 200 * 86400000);
+      const sinceWhere = `Date>=DateTime(${since.getUTCFullYear()},${since.getUTCMonth() + 1},${since.getUTCDate()})`;
+      const warnings = [];
+
+      const report = async (path) => {
+        const r = await xeroFetch(path, accessToken, tenantId);
+        if (!r.ok) { warnings.push(`${path.split("?")[0]}: ${r.status}`); return null; }
+        return (r.data.Reports || [])[0] || null;
+      };
+      const invoices = async (where, max = 20) => {
+        const out = [];
+        for (let page = 1; page <= max; page += 1) {
+          const r = await xeroFetch(`Invoices?where=${encodeURIComponent(where)}&summaryOnly=true&page=${page}`, accessToken, tenantId);
+          if (!r.ok) { warnings.push(`Invoices (${where}): ${r.status}`); break; }
+          const list = r.data.Invoices || [];
+          list.forEach((d) => out.push({
+            id: d.InvoiceID, type: d.Type, status: d.Status, number: d.InvoiceNumber || "", reference: d.Reference || "",
+            contact: d.Contact ? d.Contact.Name : "", date: d.DateString ? String(d.DateString).slice(0, 10) : null,
+            dueDate: d.DueDateString ? String(d.DueDateString).slice(0, 10) : null,
+            paidOn: d.FullyPaidOnDate ? xeroDate(d.FullyPaidOnDate) : null,
+            total: Number(d.Total) || 0, amountDue: Number(d.AmountDue) || 0, amountPaid: Number(d.AmountPaid) || 0,
+          }));
+          if (list.length < 100) break;
+        }
+        return out;
+      };
+
+      const [balanceSheet, profitLoss] = await Promise.all([
+        report(`Reports/BalanceSheet?date=${todayIso}&periods=11&timeframe=MONTH`),
+        report(`Reports/ProfitAndLoss?fromDate=${monthStart}&toDate=${todayIso}&periods=11&timeframe=MONTH`),
+      ]);
+      const open = await invoices(`Status=="AUTHORISED"`);
+      const drafts = await invoices(`Status=="DRAFT" AND Type=="ACCREC"`, 5);
+      const paid = await invoices(`Status=="PAID" AND ${sinceWhere}`);
+      let repeating = [];
+      const rep = await xeroFetch("RepeatingInvoices", accessToken, tenantId);
+      if (rep.ok) {
+        repeating = (rep.data.RepeatingInvoices || []).filter((r) => r.Status === "AUTHORISED").map((r) => ({
+          id: r.RepeatingInvoiceID, type: r.Type, contact: r.Contact ? r.Contact.Name : "", total: Number(r.Total) || 0,
+          period: r.Schedule ? Number(r.Schedule.Period) || 1 : 1, unit: r.Schedule ? r.Schedule.Unit : "MONTHLY",
+          next: r.Schedule && r.Schedule.NextScheduledDateString ? String(r.Schedule.NextScheduledDateString).slice(0, 10) : null,
+          end: r.Schedule && r.Schedule.EndDateString ? String(r.Schedule.EndDateString).slice(0, 10) : null,
+        }));
+      } else warnings.push(`RepeatingInvoices: ${rep.status}`);
+
+      return json({ asOf: todayIso, balanceSheet, profitLoss, open, drafts, paid, repeating, warnings });
     }
 
     return json({ error: `Unknown action: ${action}` }, 400);

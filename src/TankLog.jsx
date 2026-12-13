@@ -15,6 +15,7 @@ import { suggestTasks, mergeTasks, kegNeedsBySize, kegKeyForSize, exciseFiled } 
 import { KegCleanModal, KegPoolsPanel, TaskDayModal, TasksPanel } from "./components/tasks";
 import { CiderView } from "./components/cider";
 import { JuicingView } from "./components/juice";
+import { CashflowView } from "./components/cashflow";
 import { rowToFruitIntake, fruitIntakeToRow, rowToJuiceLot, juiceLotToRow, rowToJuiceOrder, juiceOrderToRow, rowToSpray, sprayToRow } from "./lib/juice";
 import { DueToOrder } from "./components/dueToOrder";
 import { CustomerAccountFlow, CustomerDetail, CustomerFormModal, CustomerPortalPage, CustomersView } from "./components/customers";
@@ -62,6 +63,11 @@ function TankLogApp() {
   const [juiceOrders, setJuiceOrders] = useState([]);
   const [sprayRecords, setSprayRecords] = useState([]);
   const [juicingTab, setJuicingTab] = useState({ tab: "lots", key: 0 });
+  // Cashflow page (owner only): Xero numbers fetched on demand, settings on the company.
+  const [cashflowSettings, setCashflowSettings] = useState({});
+  const [cashflowData, setCashflowData] = useState(null);
+  const [cashflowLoading, setCashflowLoading] = useState(false);
+  const [cashflowError, setCashflowError] = useState("");
   // Companies this login can switch between. Only filled for someone given
   // access to more than one company (company_access) — everyone else sees nothing.
   const [myCompanies, setMyCompanies] = useState([]);
@@ -478,7 +484,7 @@ function TankLogApp() {
       setProfile(myProfile);
 
       const [companyRes, teammatesRes, batchesRes, inventoryRes, consumablesRes, packageTypesRes, poRes, recipesRes, tanksRes, stockTakesRes, foodSafetyRes, xeroRes, xeroSettingsRes, xeroMappingsRes, suppliersRes, supplierDocsRes, activityRes, customersRes, salesOrdersRes, remindersRes, customerPricesRes, yeastHarvestsRes, mixedPackTypesRes, mixedPackAssembliesRes, pestStationsRes, exciseItemCodesRes, aiFeedbackRes, kegsRes, triangleTestsRes, exciseReturnsRes] = await Promise.all([
-        supabase.from("companies").select("name, logo_url, food_safety_disclaimer_accepted_at, food_safety_disclaimer_accepted_by, sales_module_enabled, barrel_aging_module_enabled, excise_abv_method, sales_access, business_type, juice_settings").eq("id", myProfile.companyId).single(),
+        supabase.from("companies").select("name, logo_url, food_safety_disclaimer_accepted_at, food_safety_disclaimer_accepted_by, sales_module_enabled, barrel_aging_module_enabled, excise_abv_method, sales_access, business_type, juice_settings, cashflow_settings").eq("id", myProfile.companyId).single(),
         supabase.from("profiles").select("*").eq("company_id", myProfile.companyId),
         supabase.from("batches").select("*").order("created_at", { ascending: false }),
         supabase.from("inventory_items").select("*").order("created_at", { ascending: false }),
@@ -533,6 +539,7 @@ function TankLogApp() {
         setBusinessType(type);
         rememberBrand(type === "juice");
         setJuiceSettings(companyRes.data.juice_settings || {});
+        setCashflowSettings(companyRes.data.cashflow_settings || {});
         if (type === "juice") setView((v) => (v === "home" ? "juicing" : v));
       }
       if (teammatesRes.error) console.error(teammatesRes.error);
@@ -2675,6 +2682,30 @@ function TankLogApp() {
     const { error } = await supabase.from("spray_records").delete().eq("id", id);
     if (error) { showToast("error", "Something didn't save — check your connection and try again."); return; }
     setSprayRecords((prev) => prev.filter((x) => x.id !== id));
+  };
+  const loadCashflow = async () => {
+    if (cashflowLoading) return;
+    setCashflowLoading(true);
+    setCashflowError("");
+    try {
+      const result = await callXeroApi("cashflowData");
+      if (result.error) {
+        setCashflowError(/^Unknown action/.test(String(result.error)) ? "The Xero link needs updating before Cashflow can read it." : `Couldn't get your numbers from Xero: ${result.error}`);
+      } else setCashflowData(result);
+    } catch (e) {
+      setCashflowError("Couldn't reach Xero — check your connection and try again.");
+    }
+    setCashflowLoading(false);
+  };
+  useEffect(() => {
+    if (view === "cashflow" && isOwner && xeroConnection && !cashflowData && !cashflowLoading && !cashflowError) loadCashflow();
+  }, [view, isOwner, xeroConnection]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const saveCashflowSettings = async (next, quiet) => {
+    if (!(await updateCompany({ cashflow_settings: next }))) return false;
+    setCashflowSettings(next);
+    if (!quiet) showToast("success", "Saved.");
+    return true;
   };
   const saveJuiceSettings = async (next, quiet) => {
     if (!(await updateCompany({ juice_settings: next }))) return false;
@@ -5178,6 +5209,10 @@ function TankLogApp() {
                 label: "Juicing",
                 items: [["juicing", "Juicing", Droplet]],
               },
+              isOwner && {
+                label: "Money",
+                items: [["cashflow", "Cashflow", TrendingUp]],
+              },
               {
                 label: "Compliance",
                 items: [["foodsafety", "Food Safety", CheckCircle2]],
@@ -5235,6 +5270,10 @@ function TankLogApp() {
                   ["packageTypes", "Package Types", Layers],
                   ["orders", "Purchase Orders", Truck],
                 ],
+              },
+              isOwner && {
+                label: "Money",
+                items: [["cashflow", "Cashflow", TrendingUp]],
               },
               {
                 label: "Compliance",
@@ -5624,6 +5663,22 @@ function TankLogApp() {
                 orderCount={ingPlan?.toOrder.length || 0}
                 nextNumber={nextNumber}
                 nextCiderNumber={nextCiderNumber}
+              />
+            )}
+
+            {!loadingData && view === "cashflow" && isOwner && (
+              <CashflowView
+                data={cashflowData}
+                loading={cashflowLoading}
+                error={cashflowError}
+                onRefresh={loadCashflow}
+                settings={cashflowSettings}
+                onSaveSettings={saveCashflowSettings}
+                batches={isJuice ? [] : batches}
+                abvMethod={exciseAbvMethod}
+                exciseReturns={isJuice ? [] : exciseReturns}
+                asOf={today()}
+                xeroConnected={!!xeroConnection}
               />
             )}
 
