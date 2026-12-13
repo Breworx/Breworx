@@ -384,6 +384,73 @@ export function simpleMoney(h, s, asOf, days = 28) {
   return { days, until, bank: h.bank.total, pot: h.pot.pot, outs, outTotal, ins, inTotal, tax, taxTotal, potShort: Math.max(0, taxTotal - h.pot.pot), left, status, oldDebts, oldTotal, oldCounted: spread, spareNow, spareIfNoCushion, spreading: s.overdueBills === "spread" };
 }
 
+// ─── Must-pay first: Customs/excise and IRD ─────────────────────────────────
+// These can't be missed. For the next one we build a step-by-step plan: what to
+// move into the excise savings account today, then what to move as each customer pays.
+const MUST_RE = /customs|excise|ird|inland revenue|gst arrangement/i;
+export function mustPayList(h, s, asOf, excise = [], days = 70) {
+  const horizon = addDays(asOf, days);
+  const out = [];
+  const over = s.mustPayAmounts || {};
+  excise.forEach((e) => {
+    if (e.due < asOf || e.due > horizon) return;
+    const key = `excise:${e.due}`;
+    out.push({ key, label: e.label, due: e.due, amount: over[key] != null ? Number(over[key]) : e.amount, estimate: over[key] == null && e.estimate, who: "Customs", editable: true });
+  });
+  s.regular.filter((r) => r.active !== false && Number(r.amount) > 0 && r.next && r.kind !== "in" && MUST_RE.test(r.name || "")).forEach((r) => {
+    const who = /customs|excise/i.test(r.name) ? "Customs" : "IRD";
+    const plan = planPayments(r, asOf, horizon);
+    const dates = plan ? plan : repeatsInWindow(r.next, stepFor(r.every), asOf, horizon).map((d) => ({ date: d, amount: Number(r.amount) }));
+    dates.forEach((p) => out.push({ key: `reg:${r.id}:${p.date}`, label: r.name, due: p.date, amount: p.amount, who }));
+  });
+  return out.sort((a, b) => a.due.localeCompare(b.due) || b.amount - a.amount);
+}
+
+export function mustPayPlan(h, s, asOf, excise = []) {
+  const list = mustPayList(h, s, asOf, excise);
+  if (!list.length) return null;
+  // Plan for the next Customs payment (the one that can't be missed), and count
+  // every other must-pay due on or before it, since that money goes first.
+  const next = list.find((x) => x.who === "Customs") || list[0];
+  const sameDay = list.filter((x) => x.due <= next.due);
+  const need = sameDay.reduce((a, x) => a + x.amount, 0);
+  const accts = h.bank.accounts || [];
+  const re = s.exciseAccount ? new RegExp(`^${s.exciseAccount.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") : /excise|savings 51|-51$/i;
+  const aside = accts.find((a) => re.test(a.name));
+  const asideBal = aside ? Math.max(0, aside.balance) : 0;
+  const elsewhere = Math.max(0, h.bank.total - (aside ? aside.balance : 0));
+  const daysLeft = daysBetween(asOf, next.due);
+  const steps = [];
+  let still = Math.max(0, need - asideBal);
+  if (still > 0.5 && elsewhere > 0.5) {
+    const move = Math.min(still, elsewhere);
+    steps.push({ when: "Today", text: `Move ${money(move)} from your other accounts into ${aside ? aside.name : "a separate savings account"} so it can't get spent on anything else.`, amount: move });
+    still -= move;
+  }
+  // Customer invoices expected before the due date (overdue ones first: "if they pay").
+  const invoices = (h.owed.customers || []).flatMap((c) => c.invoices.map((d) => ({ ...d, contact: c.contact })))
+    .filter((d) => d.amountDue > 0.005 && (d.dueDate || asOf) <= next.due)
+    .sort((a, b) => String(a.dueDate || "").localeCompare(String(b.dueDate || "")));
+  const coming = [];
+  invoices.forEach((d) => {
+    const late = d.dueDate && d.dueDate < asOf;
+    coming.push({ ...d, late });
+    if (still > 0.5) {
+      const move = Math.min(still, d.amountDue);
+      steps.push({ when: late ? "Chase now" : `By ${shortDay(d.dueDate)}`, text: `When ${d.contact} pays ${money(d.amountDue)}${d.number ? ` (${d.number})` : ""}${late ? ", which is overdue" : ""}, move ${money(move)} across.`, amount: move, late });
+      still -= move;
+    }
+  });
+  const comingTotal = coming.reduce((a, d) => a + d.amountDue, 0);
+  const status = asideBal >= need - 0.5 ? "done" : elsewhere >= need - asideBal - 0.5 ? "canNow" : still <= 0.5 ? "ifPaid" : "short";
+  // Later ones: how much to put aside each week from now.
+  const later = list.filter((x) => x.due > next.due).slice(0, 6).map((x) => {
+    const weeks = Math.max(1, Math.ceil(daysBetween(asOf, x.due) / 7));
+    return { ...x, perWeek: x.amount / weeks, weeks };
+  });
+  return { next, sameDay, need, aside, asideBal, elsewhere, daysLeft, steps, short: Math.max(0, still), status, coming, comingTotal, later };
+}
+
 // ─── Headline numbers & plain-English insights ──────────────────────────────
 export function headline({ data, settings: raw, asOf, excise }) {
   const s = cashflowSettings(raw);
