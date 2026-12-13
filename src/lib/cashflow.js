@@ -1,0 +1,340 @@
+// ─── Cashflow (Hello Cashflow–style view of Xero) ───────────────────────────
+// Everything here is plain maths on what the xero-api "cashflowData" action
+// returns: a monthly balance sheet and P&L (this month + the 11 before), open
+// invoices and bills, draft sales invoices (e.g. Upstock orders waiting to be
+// approved), invoices/bills paid in roughly the last 200 days, and repeating
+// invoices. Nothing is written back to Xero.
+
+export const DEFAULT_CASHFLOW_SETTINGS = {
+  setAsidePct: 35, // % of money received put aside for GST + excise
+  potStart: null, // date the tax pot was last emptied (defaults to 1st of this month)
+  minBalance: 5000, // warn if the forecast dips below this
+  includeTypicalSales: true,
+  includeTypicalSpend: true,
+  assumeOverduePaid: true,
+  gstPeriodMonths: 2,
+  gstNextPeriodEnd: null, // e.g. "2027-01-31"
+  regular: [], // [{ id, name, amount, kind: "out"|"in", every: "week"|"fortnight"|"month"|"quarter", next: "YYYY-MM-DD", active }]
+  scenarios: [], // [{ id, name, kind: "oneOff"|"monthly"|"salesPct", direction: "out"|"in", amount, pct, date, active }]
+  budget: { salesMonthly: null, profitMonthly: null },
+};
+
+export const cashflowSettings = (raw) => ({
+  ...DEFAULT_CASHFLOW_SETTINGS,
+  ...(raw || {}),
+  budget: { ...DEFAULT_CASHFLOW_SETTINGS.budget, ...((raw || {}).budget || {}) },
+  regular: Array.isArray(raw?.regular) ? raw.regular : [],
+  scenarios: Array.isArray(raw?.scenarios) ? raw.scenarios : [],
+});
+
+const num = (v) => {
+  if (v == null || v === "") return 0;
+  const n = Number(String(v).replace(/,/g, ""));
+  return Number.isFinite(n) ? n : 0;
+};
+export const money = (v, { cents = false } = {}) => {
+  const n = Number(v) || 0;
+  const s = Math.abs(n).toLocaleString("en-NZ", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
+  return `${n < 0 ? "-" : ""}$${s}`;
+};
+
+// ─── Dates (local, YYYY-MM-DD) ──────────────────────────────────────────────
+const pad = (n) => String(n).padStart(2, "0");
+export const isoOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const dateOf = (iso) => new Date(`${iso}T12:00:00`);
+export const addDays = (iso, n) => { const d = dateOf(iso); d.setDate(d.getDate() + n); return isoOf(d); };
+export const addMonths = (iso, n) => {
+  const d = dateOf(iso);
+  const day = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + n);
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(day, last));
+  return isoOf(d);
+};
+export const monthEnd = (iso) => { const d = dateOf(iso); return isoOf(new Date(d.getFullYear(), d.getMonth() + 1, 0, 12)); };
+export const mondayOf = (iso) => { const d = dateOf(iso); const wd = (d.getDay() + 6) % 7; d.setDate(d.getDate() - wd); return isoOf(d); };
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const shortMonth = (iso) => `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(2, 4)}`;
+export const shortDay = (iso) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
+const daysBetween = (a, b) => Math.round((dateOf(b) - dateOf(a)) / 86400000);
+
+// ─── Xero report parsing ────────────────────────────────────────────────────
+// Reports come back as Rows: a Header row, then Sections (each with Rows and
+// usually a SummaryRow). Column 0 is the label; columns 1..n are periods,
+// newest first.
+export function parseReport(report) {
+  if (!report || !Array.isArray(report.Rows)) return null;
+  const header = report.Rows.find((r) => r.RowType === "Header");
+  const periods = header ? header.Cells.slice(1).map((c) => c.Value || "") : [];
+  const sections = [];
+  report.Rows.forEach((r) => {
+    if (r.RowType !== "Section") return;
+    const sec = { title: r.Title || "", rows: [], summary: null };
+    (r.Rows || []).forEach((row) => {
+      const cells = row.Cells || [];
+      const item = { label: (cells[0] && cells[0].Value) || "", values: cells.slice(1).map((c) => num(c.Value)) };
+      if (row.RowType === "SummaryRow") sec.summary = item;
+      else if (row.RowType === "Row") sec.rows.push(item);
+    });
+    sections.push(sec);
+  });
+  return { periods, sections };
+}
+
+// Month keys for the report columns: column i is i months before this one.
+export const columnMonths = (asOf, n) => Array.from({ length: n }, (_, i) => addMonths(`${asOf.slice(0, 7)}-01`, -i).slice(0, 7));
+
+export function bankFromBalanceSheet(report, asOf) {
+  const p = parseReport(report);
+  if (!p) return null;
+  const sec = p.sections.find((s) => /^bank( accounts)?$/i.test(s.title.trim()))
+    || p.sections.find((s) => /bank/i.test(s.title));
+  if (!sec) return { accounts: [], total: 0, history: [] };
+  const cols = Math.max(0, ...sec.rows.map((r) => r.values.length), sec.summary ? sec.summary.values.length : 0);
+  const totals = Array.from({ length: cols }, (_, i) => (sec.summary ? sec.summary.values[i] : sec.rows.reduce((a, r) => a + (r.values[i] || 0), 0)));
+  const months = columnMonths(asOf, cols);
+  return {
+    accounts: sec.rows.map((r) => ({ name: r.label, balance: r.values[0] || 0 })).filter((a) => a.name),
+    total: totals[0] || 0,
+    // Oldest first; the newest column is today, the rest are month-ends.
+    history: totals.map((v, i) => ({ month: months[i], label: i === 0 ? "Now" : shortMonth(`${months[i]}-01`), value: v })).reverse(),
+  };
+}
+
+const isIncome = (t) => /^(income|revenue|trading income|sales)$/i.test(t.trim()) || /^(income|revenue|trading income)/i.test(t.trim());
+const isOtherIncome = (t) => /other income/i.test(t);
+const isCogs = (t) => /cost of (sales|goods)/i.test(t);
+const isExpenses = (t) => /expenses/i.test(t) && !/non.?operating/i.test(t);
+
+export function profitByMonth(report, asOf) {
+  const p = parseReport(report);
+  if (!p) return null;
+  const cols = Math.max(0, ...p.sections.flatMap((s) => [...s.rows.map((r) => r.values.length), s.summary ? s.summary.values.length : 0]));
+  const months = columnMonths(asOf, cols);
+  const sum = (sec, i) => (sec.summary ? sec.summary.values[i] || 0 : sec.rows.reduce((a, r) => a + (r.values[i] || 0), 0));
+  const rows = months.map((m, i) => {
+    let income = 0, otherIncome = 0, cogs = 0, expenses = 0, net = null;
+    p.sections.forEach((s) => {
+      const t = s.title || "";
+      if (isOtherIncome(t)) otherIncome += sum(s, i);
+      else if (isIncome(t)) income += sum(s, i);
+      else if (isCogs(t)) cogs += sum(s, i);
+      else if (isExpenses(t)) expenses += sum(s, i);
+      s.rows.forEach((r) => { if (/^net profit/i.test(r.label)) net = r.values[i] || 0; });
+    });
+    if (net == null) net = income + otherIncome - cogs - expenses;
+    return { month: m, label: shortMonth(`${m}-01`), income, otherIncome, cogs, expenses, gross: income - cogs, net, partial: i === 0 };
+  }).reverse();
+  // Spending by account, for "where the money goes".
+  const accounts = [];
+  p.sections.forEach((s) => {
+    if (!isCogs(s.title || "") && !isExpenses(s.title || "")) return;
+    s.rows.forEach((r) => accounts.push({ name: r.label, section: isCogs(s.title) ? "Cost of sales" : "Expenses", values: months.map((_, i) => r.values[i] || 0) }));
+  });
+  return { months: rows, accounts };
+}
+
+// ─── Money owed both ways ───────────────────────────────────────────────────
+export function owedSummary(data, asOf) {
+  const open = data?.open || [];
+  const rec = open.filter((d) => d.type === "ACCREC" && d.amountDue > 0.005);
+  const pay = open.filter((d) => d.type === "ACCPAY" && d.amountDue > 0.005);
+  const overdue = (d) => d.dueDate && d.dueDate < asOf;
+  const byCustomer = {};
+  rec.forEach((d) => {
+    const c = (byCustomer[d.contact] = byCustomer[d.contact] || { contact: d.contact, total: 0, overdue: 0, oldestDays: 0, invoices: [] });
+    c.total += d.amountDue;
+    if (overdue(d)) { c.overdue += d.amountDue; c.oldestDays = Math.max(c.oldestDays, daysBetween(d.dueDate, asOf)); }
+    c.invoices.push(d);
+  });
+  const customers = Object.values(byCustomer).sort((a, b) => b.overdue - a.overdue || b.total - a.total);
+  return {
+    owedToYou: rec.reduce((a, d) => a + d.amountDue, 0),
+    overdueToYou: rec.filter(overdue).reduce((a, d) => a + d.amountDue, 0),
+    customers,
+    youOwe: pay.reduce((a, d) => a + d.amountDue, 0),
+    youOweOverdue: pay.filter(overdue).reduce((a, d) => a + d.amountDue, 0),
+    bills: pay.sort((a, b) => String(a.dueDate || "").localeCompare(String(b.dueDate || ""))),
+    drafts: (data?.drafts || []).filter((d) => d.total > 0).sort((a, b) => String(a.date || "").localeCompare(String(b.date || ""))),
+  };
+}
+
+// ─── Tax pot ────────────────────────────────────────────────────────────────
+export const potStartDate = (settings, asOf) => settings.potStart || `${asOf.slice(0, 7)}-01`;
+export function taxPot(data, settings, asOf) {
+  const start = potStartDate(settings, asOf);
+  const received = (data?.paid || []).filter((d) => d.type === "ACCREC" && d.paidOn && d.paidOn >= start && d.paidOn <= asOf).reduce((a, d) => a + d.total, 0);
+  return { start, received, pot: received * (num(settings.setAsidePct) / 100) };
+}
+
+// ─── Typical weekly money in/out (from what was actually paid) ──────────────
+export function typicalWeekly(data, asOf, weeks = 12) {
+  const from = addDays(asOf, -7 * weeks);
+  const sumPaid = (type) => (data?.paid || []).filter((d) => d.type === type && d.paidOn && d.paidOn > from && d.paidOn <= asOf).reduce((a, d) => a + d.total, 0);
+  return { in: sumPaid("ACCREC") / weeks, out: sumPaid("ACCPAY") / weeks };
+}
+
+// ─── NZ GST due dates ───────────────────────────────────────────────────────
+// Due the 28th of the month after the period ends, except: period ending
+// November → 15 January; period ending March → 7 May.
+export function gstDueDate(periodEnd) {
+  const m = Number(periodEnd.slice(5, 7));
+  const y = Number(periodEnd.slice(0, 4));
+  if (m === 11) return `${y + 1}-01-15`;
+  if (m === 3) return `${y}-05-07`;
+  const next = addMonths(`${periodEnd.slice(0, 7)}-01`, 1);
+  return `${next.slice(0, 7)}-28`;
+}
+
+const repeatsInWindow = (first, stepFn, from, to, end) => {
+  const out = [];
+  if (!first) return out;
+  let d = first;
+  let guard = 0;
+  while (d < from && guard < 400) { d = stepFn(d); guard += 1; }
+  while (d <= to && guard < 800) { if (!end || d <= end) out.push(d); d = stepFn(d); guard += 1; }
+  return out;
+};
+const stepFor = (every, period = 1) => {
+  if (every === "week" || every === "WEEKLY") return (d) => addDays(d, 7 * period);
+  if (every === "fortnight") return (d) => addDays(d, 14);
+  if (every === "quarter") return (d) => addMonths(d, 3);
+  return (d) => addMonths(d, period);
+};
+
+// ─── 13-week forecast ───────────────────────────────────────────────────────
+// excise: [{ due: "YYYY-MM-DD", amount, label, estimate }] from Brewpoint's own
+// packaging records (actual duty owed) — passed in by the page.
+export function forecast({ data, settings: raw, asOf, excise = [], weeks = 13, useScenarios = true }) {
+  const s = cashflowSettings(raw);
+  const bank = bankFromBalanceSheet(data?.balanceSheet, asOf);
+  const start = bank ? bank.total : 0;
+  const typ = typicalWeekly(data, asOf);
+  const pot0 = taxPot(data, s, asOf).pot;
+  const firstMon = mondayOf(asOf);
+  const horizon = addDays(firstMon, weeks * 7 - 1);
+  const weeksArr = Array.from({ length: weeks }, (_, i) => {
+    const from = addDays(firstMon, i * 7);
+    return { i, from, to: addDays(from, 6), label: shortDay(from), inKnown: 0, outKnown: 0, items: [], scenarioIn: 0, scenarioOut: 0, regularIn: 0, regularOut: 0, tax: 0, salesFactor: 1 };
+  });
+  const weekFor = (iso) => {
+    if (!iso) return null;
+    if (iso < firstMon) return weeksArr[0];
+    return weeksArr.find((w) => iso >= w.from && iso <= w.to) || null;
+  };
+  const add = (iso, key, amount, label, kind, overdue = false) => {
+    const w = (overdue ? weeksArr[0] : weekFor(iso));
+    if (!w || !amount) return;
+    w[key] += amount;
+    w.items.push({ label, amount, kind, date: iso, overdue });
+  };
+
+  // Known money owed both ways.
+  (data?.open || []).forEach((d) => {
+    if (d.amountDue <= 0.005) return;
+    const due = d.dueDate || d.date || asOf;
+    const late = due < asOf;
+    if (late && d.type === "ACCREC" && !s.assumeOverduePaid) return;
+    if (d.type === "ACCREC") add(late ? asOf : due, "inKnown", d.amountDue, `${d.contact}${d.number ? ` · ${d.number}` : ""}`, "invoice", late);
+    if (d.type === "ACCPAY") add(late ? asOf : due, "outKnown", d.amountDue, `${d.contact}${d.number ? ` · ${d.number}` : ""}`, "bill", late);
+  });
+  // Draft sales invoices (orders waiting to be approved) — paid around 20 days after they're dated.
+  (data?.drafts || []).forEach((d) => {
+    if (d.total <= 0) return;
+    const due = d.dueDate && d.dueDate >= asOf ? d.dueDate : addDays(d.date && d.date > asOf ? d.date : asOf, 20);
+    add(due, "inKnown", d.total, `${d.contact} (draft order)`, "draft");
+  });
+  // Repeating invoices / bills set up in Xero.
+  (data?.repeating || []).forEach((r) => {
+    const dates = repeatsInWindow(r.next, stepFor(r.unit, r.period), asOf, horizon, r.end);
+    dates.forEach((d) => add(d, r.type === "ACCPAY" ? "outKnown" : "inKnown", r.total, `${r.contact} (repeating)`, "repeating"));
+  });
+  // Regular costs/income entered in Brewpoint (wages, rent, loan, drawings…).
+  s.regular.filter((r) => r.active !== false && Number(r.amount) > 0 && r.next).forEach((r) => {
+    repeatsInWindow(r.next, stepFor(r.every), asOf, horizon).forEach((d) => add(d, r.kind === "in" ? "regularIn" : "regularOut", Number(r.amount), r.name || "Regular", "regular"));
+  });
+  // Excise from Brewpoint's packaging records.
+  excise.forEach((e) => { if (e.due >= asOf && e.due <= horizon) add(e.due, "tax", e.amount, e.label, "excise"); });
+  // GST (estimate): net GST on typical money in less money out, per period.
+  if (s.gstNextPeriodEnd && /^\d{4}-\d{2}-\d{2}$/.test(s.gstNextPeriodEnd)) {
+    const perWeekNet = Math.max(0, (typ.in - typ.out) * (3 / 23));
+    let end = s.gstNextPeriodEnd;
+    for (let k = 0; k < 6; k += 1) {
+      const due = gstDueDate(end);
+      if (due > horizon) break;
+      if (due >= asOf) add(due, "tax", Math.round(perWeekNet * (Number(s.gstPeriodMonths) || 2) * 4.345), `GST (estimate) for period to ${shortDay(end)}`, "gst");
+      end = monthEnd(addMonths(`${end.slice(0, 7)}-01`, Number(s.gstPeriodMonths) || 2));
+    }
+  }
+  // What-if scenarios.
+  if (useScenarios) {
+    s.scenarios.filter((x) => x.active !== false).forEach((x) => {
+      const amt = Number(x.amount) || 0;
+      if (x.kind === "oneOff" && x.date) add(x.date, x.direction === "in" ? "scenarioIn" : "scenarioOut", amt, x.name || "What-if", "scenario");
+      if (x.kind === "monthly" && x.date) repeatsInWindow(x.date, stepFor("month"), asOf, horizon).forEach((d) => add(d, x.direction === "in" ? "scenarioIn" : "scenarioOut", amt, x.name || "What-if", "scenario"));
+      if (x.kind === "salesPct") weeksArr.forEach((w) => { if (!x.date || w.to >= x.date) w.salesFactor *= 1 + (Number(x.pct) || 0) / 100; });
+    });
+  }
+
+  let bal = start;
+  let pot = pot0;
+  const pct = (Number(s.setAsidePct) || 0) / 100;
+  weeksArr.forEach((w) => {
+    const typicalIn = s.includeTypicalSales ? typ.in : 0;
+    const typicalOut = s.includeTypicalSpend ? typ.out : 0;
+    w.salesIn = Math.max(w.inKnown, typicalIn) * w.salesFactor;
+    w.spendOut = Math.max(w.outKnown, typicalOut);
+    w.in = w.salesIn + w.regularIn + w.scenarioIn;
+    w.out = w.spendOut + w.regularOut + w.scenarioOut + w.tax;
+    bal += w.in - w.out;
+    pot = Math.max(0, pot + w.salesIn * pct - w.tax);
+    w.balance = bal;
+    w.pot = pot;
+    w.yours = bal - pot;
+  });
+  const low = weeksArr.reduce((m, w) => (w.yours < m.yours ? w : m), weeksArr[0]);
+  return { start, startPot: pot0, startYours: start - pot0, weeks: weeksArr, low, end: weeksArr[weeksArr.length - 1], typical: typ };
+}
+
+// ─── Headline numbers & plain-English insights ──────────────────────────────
+export function headline({ data, settings: raw, asOf, excise }) {
+  const s = cashflowSettings(raw);
+  const bank = bankFromBalanceSheet(data?.balanceSheet, asOf) || { total: 0, accounts: [], history: [] };
+  const pnl = profitByMonth(data?.profitLoss, asOf) || { months: [], accounts: [] };
+  const pot = taxPot(data, s, asOf);
+  const owed = owedSummary(data, asOf);
+  const fc = forecast({ data, settings: s, asOf, excise });
+  const full = pnl.months.filter((m) => !m.partial);
+  const last6 = full.slice(-6);
+  const avg = (arr, f) => (arr.length ? arr.reduce((a, x) => a + f(x), 0) / arr.length : 0);
+  const avgCosts = avg(last6, (m) => m.cogs + m.expenses);
+  const avgSales = avg(last6, (m) => m.income);
+  const avgProfit = avg(last6, (m) => m.net);
+  const hist = bank.history.filter((h) => h.label !== "Now");
+  const deltas = hist.slice(1).map((h, i) => h.value - hist[i].value).slice(-6);
+  const avgCashChange = deltas.length ? deltas.reduce((a, b) => a + b, 0) / deltas.length : 0;
+  const yours = bank.total - pot.pot;
+  const runwayMonths = avgCosts > 0 ? Math.max(0, yours) / avgCosts : null;
+  const lastMonth = full[full.length - 1];
+  const prevMonth = full[full.length - 2];
+  const insights = [];
+  insights.push(`You've got ${money(bank.total)} in the bank. Put ${money(pot.pot)} aside for tax (${s.setAsidePct}% of the ${money(pot.received)} that's come in since ${shortDay(pot.start)}) and ${money(yours)} is really yours.`);
+  if (fc.low) {
+    insights.push(fc.low.yours < s.minBalance
+      ? `Heads up: the forecast dips to ${money(fc.low.yours)} you can spend in the week of ${fc.low.label}, below your ${money(s.minBalance)} safety line.`
+      : `Over the next 13 weeks your lowest point is ${money(fc.low.yours)} you can spend, in the week of ${fc.low.label}. That's above your ${money(s.minBalance)} safety line.`);
+  }
+  if (owed.overdueToYou > 0) {
+    const top = owed.customers.find((c) => c.overdue > 0);
+    insights.push(`Customers owe you ${money(owed.owedToYou)}, and ${money(owed.overdueToYou)} of it is overdue${top ? ` (biggest: ${top.contact}, ${money(top.overdue)})` : ""}.`);
+  } else if (owed.owedToYou > 0) insights.push(`Customers owe you ${money(owed.owedToYou)}, none of it overdue. Nice.`);
+  if (lastMonth && prevMonth && prevMonth.income > 0) {
+    const ch = ((lastMonth.income - prevMonth.income) / prevMonth.income) * 100;
+    insights.push(`Sales in ${lastMonth.label} were ${money(lastMonth.income)}, ${Math.abs(ch).toFixed(0)}% ${ch >= 0 ? "up on" : "down on"} ${prevMonth.label}. Profit was ${money(lastMonth.net)}.`);
+  }
+  if (runwayMonths != null) insights.push(`If sales stopped tomorrow, the money that's yours would cover about ${runwayMonths.toFixed(1)} months of normal costs.`);
+  const exciseSoon = (excise || []).filter((e) => e.due >= asOf).sort((a, b) => a.due.localeCompare(b.due))[0];
+  if (exciseSoon) insights.push(`Next excise payment: about ${money(exciseSoon.amount)} due ${shortDay(exciseSoon.due)} (${exciseSoon.label}).`);
+  return { bank, pnl, pot, yours, owed, fc, avgCosts, avgSales, avgProfit, avgCashChange, runwayMonths, insights };
+}
