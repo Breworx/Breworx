@@ -254,6 +254,7 @@ function ForecastTab({ h, s, onSave }) {
           <Check label={`Include typical sales (about ${money(fc.typical.in)} a week, from the last 12 weeks)`} checked={s.includeTypicalSales} onChange={(v) => onSave({ includeTypicalSales: v }, true)} />
           <Check label={`Include typical bills (about ${money(fc.typical.out)} a week)`} checked={s.includeTypicalSpend} onChange={(v) => onSave({ includeTypicalSpend: v }, true)} />
           <Check label="Assume overdue invoices get paid this week" checked={s.assumeOverduePaid} onChange={(v) => onSave({ assumeOverduePaid: v }, true)} />
+          <Check label="Spread overdue bills over the 13 weeks (a payment plan) instead of paying them all this week" checked={s.overdueBills === "spread"} onChange={(v) => onSave({ overdueBills: v ? "spread" : "now" }, true)} />
         </div>
         <div style={{ ...ciderNote, marginTop: 8 }}>Each week uses whatever is bigger: the invoices and bills actually due that week, or your typical week. Excise comes from what you've packaged in Brewpoint. GST is an estimate (set its dates in Settings). Wages, rent and loans that don't go through Xero bills go in Settings → Regular costs.</div>
       </div>

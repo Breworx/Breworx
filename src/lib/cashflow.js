@@ -12,6 +12,7 @@ export const DEFAULT_CASHFLOW_SETTINGS = {
   includeTypicalSales: true,
   includeTypicalSpend: true,
   assumeOverduePaid: true,
+  overdueBills: "now", // "now": all overdue bills paid this week; "spread": spread evenly over the forecast (a payment plan)
   gstPeriodMonths: 2,
   gstNextPeriodEnd: null, // e.g. "2027-01-31"
   regular: [], // [{ id, name, amount, kind: "out"|"in", every: "week"|"fortnight"|"month"|"quarter", next: "YYYY-MM-DD", active }]
@@ -237,7 +238,12 @@ export function forecast({ data, settings: raw, asOf, excise = [], weeks = 13, u
     const late = due < asOf;
     if (late && d.type === "ACCREC" && !s.assumeOverduePaid) return;
     if (d.type === "ACCREC") add(late ? asOf : due, "inKnown", d.amountDue, `${d.contact}${d.number ? ` · ${d.number}` : ""}`, "invoice", late);
-    if (d.type === "ACCPAY") add(late ? asOf : due, "outKnown", d.amountDue, `${d.contact}${d.number ? ` · ${d.number}` : ""}`, "bill", late);
+    if (d.type === "ACCPAY") {
+      if (late && s.overdueBills === "spread") {
+        const each = d.amountDue / weeks;
+        weeksArr.forEach((w) => { w.outKnown += each; w.items.push({ label: `${d.contact} (old bill, spread)`, amount: each, kind: "bill", date: w.from, overdue: true }); });
+      } else add(late ? asOf : due, "outKnown", d.amountDue, `${d.contact}${d.number ? ` · ${d.number}` : ""}`, "bill", late);
+    }
   });
   // Draft sales invoices (orders waiting to be approved) — paid around 20 days after they're dated.
   (data?.drafts || []).forEach((d) => {
