@@ -103,6 +103,41 @@ export function bankFromBalanceSheet(report, asOf) {
   };
 }
 
+// A live balance from the bank (Akahu), when linked: replaces Xero's "now" figure, keeps the month-end history.
+export function bankNow(data, asOf) {
+  const b = bankFromBalanceSheet(data?.balanceSheet, asOf) || { total: 0, accounts: [], history: [] };
+  const live = data?.liveBank;
+  if (!live || !Array.isArray(live.accounts) || !live.accounts.length) return b;
+  const total = live.accounts.reduce((a, x) => a + (Number(x.balance) || 0), 0);
+  const history = b.history.length ? b.history.map((h) => (h.label === "Now" ? { ...h, value: total } : h)) : [{ month: asOf.slice(0, 7), label: "Now", value: total }];
+  return { accounts: live.accounts.map((x) => ({ name: x.name, balance: Number(x.balance) || 0 })), total, history, live: true, xeroTotal: b.total, fetchedAt: live.fetchedAt };
+}
+
+// Payments still to make on a payment plan: from its next date, `amount` each time until `owed` is paid (last one smaller).
+export function planPayments(r, asOf, horizon) {
+  const owed = Number(r.owed) || 0;
+  const amt = Number(r.amount) || 0;
+  if (!(owed > 0) || !(amt > 0)) return null;
+  const n = Math.ceil(owed / amt - 1e-9);
+  const out = [];
+  let d = r.next;
+  const step = stepFor(r.every);
+  for (let k = 0; k < n && d <= horizon; k += 1) {
+    const pay = Math.min(amt, owed - k * amt);
+    if (d >= asOf) out.push({ date: d, amount: Math.round(pay * 100) / 100 });
+    d = step(d);
+  }
+  return out;
+}
+export function planEnd(r) {
+  const owed = Number(r.owed) || 0, amt = Number(r.amount) || 0;
+  if (!(owed > 0) || !(amt > 0) || !r.next) return null;
+  const n = Math.ceil(owed / amt - 1e-9);
+  let d = r.next; const step = stepFor(r.every);
+  for (let k = 1; k < n; k += 1) d = step(d);
+  return d;
+}
+
 const isIncome = (t) => /^(income|revenue|trading income|sales)$/i.test(t.trim()) || /^(income|revenue|trading income)/i.test(t.trim());
 const isOtherIncome = (t) => /other income/i.test(t);
 const isCogs = (t) => /cost of (sales|goods)/i.test(t);
@@ -209,7 +244,7 @@ const stepFor = (every, period = 1) => {
 // packaging records (actual duty owed) — passed in by the page.
 export function forecast({ data, settings: raw, asOf, excise = [], weeks = 13, useScenarios = true }) {
   const s = cashflowSettings(raw);
-  const bank = bankFromBalanceSheet(data?.balanceSheet, asOf);
+  const bank = bankNow(data, asOf);
   const start = bank ? bank.total : 0;
   const typ = typicalWeekly(data, asOf);
   const pot0 = taxPot(data, s, asOf).pot;
@@ -258,7 +293,9 @@ export function forecast({ data, settings: raw, asOf, excise = [], weeks = 13, u
   });
   // Regular costs/income entered in Brewpoint (wages, rent, loan, drawings…).
   s.regular.filter((r) => r.active !== false && Number(r.amount) > 0 && r.next).forEach((r) => {
-    repeatsInWindow(r.next, stepFor(r.every), asOf, horizon).forEach((d) => add(d, r.kind === "in" ? "regularIn" : "regularOut", Number(r.amount), r.name || "Regular", "regular"));
+    const plan = planPayments(r, asOf, horizon);
+    if (plan) plan.forEach((p) => add(p.date, r.kind === "in" ? "regularIn" : "regularOut", p.amount, `${r.name || "Payment plan"} (plan)`, "regular"));
+    else repeatsInWindow(r.next, stepFor(r.every), asOf, horizon).forEach((d) => add(d, r.kind === "in" ? "regularIn" : "regularOut", Number(r.amount), r.name || "Regular", "regular"));
   });
   // Excise from Brewpoint's packaging records.
   excise.forEach((e) => { if (e.due >= asOf && e.due <= horizon) add(e.due, "tax", e.amount, e.label, "excise"); });
@@ -306,7 +343,7 @@ export function forecast({ data, settings: raw, asOf, excise = [], weeks = 13, u
 // ─── Headline numbers & plain-English insights ──────────────────────────────
 export function headline({ data, settings: raw, asOf, excise }) {
   const s = cashflowSettings(raw);
-  const bank = bankFromBalanceSheet(data?.balanceSheet, asOf) || { total: 0, accounts: [], history: [] };
+  const bank = bankNow(data, asOf);
   const pnl = profitByMonth(data?.profitLoss, asOf) || { months: [], accounts: [] };
   const pot = taxPot(data, s, asOf);
   const owed = owedSummary(data, asOf);

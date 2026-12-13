@@ -1,10 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { RefreshCw, AlertTriangle, Trash2, TrendingUp, TrendingDown, PiggyBank, Wallet, Landmark } from "lucide-react";
 import { NumberField, TextField, SelectField } from "./ui";
 import { ciderCard, ciderHead, ciderNote, ciderWarn, ciderBtn, ciderBtn2, grid2 } from "./cider";
 import { uid } from "../lib/production";
 import {
-  addDays, cashflowSettings, forecast, gstDueDate, headline, money, owedSummary, shortDay, shortMonth,
+  addDays, cashflowSettings, forecast, planEnd, gstDueDate, headline, money, owedSummary, shortDay, shortMonth,
 } from "../lib/cashflow";
 import { exciseRowsForBatches, exciseDueDate, monthKeyFromDate, returnPayable, addMonthsToKey } from "../lib/excise";
 
@@ -207,7 +207,7 @@ function Overview({ h, s, asOf, setTab }) {
   return (
     <>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginBottom: 14 }}>
-        <Tile icon={Landmark} label="In the bank" value={money(h.bank.total)} note={h.bank.accounts.map((a) => `${a.name} ${money(a.balance)}`).join(" · ")} />
+        <Tile icon={Landmark} label={h.bank.live ? "In the bank (live)" : "In the bank"} value={money(h.bank.total)} note={h.bank.accounts.map((a) => `${a.name} ${money(a.balance)}`).join(" · ") + (h.bank.live ? ` · Xero shows ${money(h.bank.xeroTotal)}` : " · from Xero; link your bank in Settings for live")} />
         <Tile icon={PiggyBank} label={`Tax pot (${s.setAsidePct}%)`} value={money(h.pot.pot)} note={`${s.setAsidePct}% of ${money(h.pot.received)} received since ${shortDay(h.pot.start)}`} />
         <Tile icon={Wallet} label="Yours to spend" value={money(h.yours)} tone={h.yours < s.minBalance ? "bad" : undefined} note={h.yours < s.minBalance ? `Below your ${money(s.minBalance)} safety line` : "Bank minus the tax pot"} />
       </div>
@@ -481,12 +481,13 @@ function WhatIfTab({ data, s, asOf, excise, onSave }) {
   );
 }
 
-function SettingsTab({ s, asOf, onSave }) {
+function SettingsTab({ s, asOf, onSave, bank }) {
   const [d, setD] = useState({ setAsidePct: String(s.setAsidePct), minBalance: String(s.minBalance), gstPeriodMonths: String(s.gstPeriodMonths), gstNextPeriodEnd: s.gstNextPeriodEnd || "", salesMonthly: s.budget.salesMonthly ?? "", profitMonthly: s.budget.profitMonthly ?? "" });
   const [r, setR] = useState({ name: "", amount: "", kind: "out", every: "month", next: asOf });
   const EVERY = [["week", "Weekly"], ["fortnight", "Fortnightly"], ["month", "Monthly"], ["quarter", "Quarterly"]];
   return (
     <>
+      {bank?.call && <BankCard bank={bank} s={s} onSave={onSave} />}
       <div style={ciderCard}>
         <div style={ciderHead}>Tax pot</div>
         <div style={grid2}>
@@ -517,10 +518,10 @@ function SettingsTab({ s, asOf, onSave }) {
       })}>Save settings</button>
       <div style={ciderCard}>
         <div style={ciderHead}>Regular costs not billed in Xero</div>
-        <div style={{ ...ciderNote, marginBottom: 8 }}>Wages, rent, loan repayments, drawings, kit hire: anything paid straight from the bank that isn't a bill in Xero. Amounts include GST.</div>
+        <div style={{ ...ciderNote, marginBottom: 8 }}>Wages, rent, loan repayments, drawings, kit hire, payment plans: anything paid straight from the bank that isn't a bill in Xero. Amounts include GST. For a payment plan, put the total still owed and it stops once it's paid off.</div>
         {s.regular.map((x) => (
           <div key={x.id} style={{ ...row, alignItems: "center" }}>
-            <span>{x.name}<span style={sub}>{x.kind === "in" ? "+" : "−"}{money(x.amount)} {(EVERY.find(([k]) => k === x.every) || ["", ""])[1].toLowerCase()} · next {shortDay(x.next)}</span></span>
+            <span>{x.name}<span style={sub}>{x.kind === "in" ? "+" : "−"}{money(x.amount)} {(EVERY.find(([k]) => k === x.every) || ["", ""])[1].toLowerCase()} · next {shortDay(x.next)}{Number(x.owed) > 0 ? ` · plan: ${money(x.owed)} left, last payment ${shortDay(planEnd(x))}` : ""}</span></span>
             <button type="button" onClick={() => onSave({ regular: s.regular.filter((y) => y.id !== x.id) }, true)} style={{ background: "none", border: "none", color: MUTED, cursor: "pointer" }} aria-label="Remove"><Trash2 size={14} /></button>
           </div>
         ))}
@@ -534,17 +535,105 @@ function SettingsTab({ s, asOf, onSave }) {
             <TextField label="Next one" type="date" value={r.next} onChange={(v) => setR({ ...r, next: v })} />
             <SelectField label="Money" value={r.kind === "in" ? "Coming in" : "Going out"} onChange={(v) => setR({ ...r, kind: v === "Coming in" ? "in" : "out" })} options={["Going out", "Coming in"]} />
           </div>
-          <button type="button" disabled={!r.name.trim() || !(Number(r.amount) > 0)} onClick={() => { onSave({ regular: [...s.regular, { id: uid(), name: r.name.trim(), amount: Number(r.amount), kind: r.kind, every: r.every, next: r.next || asOf, active: true }] }, true); setR({ name: "", amount: "", kind: "out", every: "month", next: asOf }); }} style={{ ...ciderBtn2, opacity: r.name.trim() && Number(r.amount) > 0 ? 1 : 0.5 }}>Add regular cost</button>
+          <NumberField label="Payment plan? Total still owed (leave blank if it never ends)" value={r.owed || ""} onChange={(v) => setR({ ...r, owed: v })} suffix="$" />
+          <button type="button" disabled={!r.name.trim() || !(Number(r.amount) > 0)} onClick={() => { onSave({ regular: [...s.regular, { id: uid(), name: r.name.trim(), amount: Number(r.amount), kind: r.kind, every: r.every, next: r.next || asOf, active: true, ...(Number(r.owed) > 0 ? { owed: Number(r.owed) } : {}) }] }, true); setR({ name: "", amount: "", kind: "out", every: "month", next: asOf, owed: "" }); }} style={{ ...ciderBtn2, opacity: r.name.trim() && Number(r.amount) > 0 ? 1 : 0.5 }}>Add regular cost</button>
         </div>
       </div>
     </>
   );
 }
 
+
+// ─── Bank link (Akahu personal app) ─────────────────────────────────────────
+function BankCard({ bank, s, onSave }) {
+  const [app, setApp] = useState("");
+  const [user, setUser] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const chosen = Array.isArray(s.bankAccountIds) ? s.bankAccountIds : null;
+  const connect = async () => {
+    setBusy(true); setMsg("");
+    const r = await bank.call("connect", { appToken: app, userToken: user });
+    setBusy(false);
+    if (r?.error) { setMsg(r.error); return; }
+    setApp(""); setUser(""); bank.reload();
+  };
+  const toggle = (id) => {
+    const all = bank.accounts.map((a) => a.id);
+    const cur = chosen || all;
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    onSave({ bankAccountIds: next }, true);
+  };
+  return (
+    <div style={ciderCard}>
+      <div style={ciderHead}>Bank link (Akahu)</div>
+      {!bank.connected ? (
+        <>
+          <div style={{ ...ciderNote, marginBottom: 8 }}>
+            Shows your real bank balance, live, instead of Xero's last reconciled figure. Read-only: it can't move money.
+            In my.akahu.nz go to Developers, create a personal app, connect your bank, then copy the App token and User token here.
+            They're saved on the server and never shown again.
+          </div>
+          <div style={grid2}>
+            <TextField label="App token (app_token_…)" type="password" value={app} onChange={setApp} />
+            <TextField label="User token (user_token_…)" type="password" value={user} onChange={setUser} />
+          </div>
+          <button type="button" disabled={busy || !app.trim() || !user.trim()} onClick={connect} style={{ ...ciderBtn, marginTop: 8, opacity: busy || !app.trim() || !user.trim() ? 0.5 : 1 }}>{busy ? "Checking…" : "Link bank"}</button>
+          {msg && <div style={{ ...ciderWarn, marginTop: 8 }}>{msg}</div>}
+        </>
+      ) : (
+        <>
+          <div style={{ ...ciderNote, marginBottom: 8 }}>Linked{bank.connectedAt ? ` ${shortDay(bank.connectedAt.slice(0, 10))}` : ""}. Tick the accounts that count as the business's money.</div>
+          {bank.error && <div style={{ ...ciderWarn, marginBottom: 8 }}>{bank.error}</div>}
+          {bank.accounts.map((a) => (
+            <label key={a.id} style={{ ...row, alignItems: "center", cursor: "pointer" }}>
+              <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <input type="checkbox" checked={!chosen || chosen.includes(a.id)} onChange={() => toggle(a.id)} />
+                <span>{a.name}<span style={sub}>{a.bank}{a.formatted ? ` · ${a.formatted}` : ""}</span></span>
+              </span>
+              <span>{money(a.balance)}</span>
+            </label>
+          ))}
+          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+            <button type="button" onClick={bank.reload} style={ciderBtn2}>Refresh balances</button>
+            <button type="button" onClick={async () => { await bank.call("disconnect"); onSave({ bankAccountIds: null }, true); bank.reload(); }} style={ciderBtn2}>Unlink</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function useBank(callBank, enabled) {
+  const [state, setState] = useState({ connected: false, accounts: [], error: "", connectedAt: null, fetchedAt: null });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!enabled || !callBank) return undefined;
+    let dead = false;
+    (async () => {
+      const st = await callBank("status").catch(() => null);
+      if (dead || !st) return;
+      if (!st.connected) { setState({ connected: false, accounts: [], error: "", connectedAt: null, fetchedAt: null }); return; }
+      const ac = await callBank("accounts").catch((e) => ({ error: String(e) }));
+      if (dead) return;
+      setState({ connected: true, connectedAt: st.connectedAt, accounts: ac?.accounts || [], fetchedAt: ac?.fetchedAt || null, error: ac?.error || "" });
+    })();
+    return () => { dead = true; };
+  }, [callBank, enabled, tick]);
+  return { ...state, call: callBank, reload: () => setTick((t) => t + 1) };
+}
+
 // ─── Page ───────────────────────────────────────────────────────────────────
-export function CashflowView({ data, loading, error, onRefresh, settings: raw, onSaveSettings, batches, abvMethod, exciseReturns, asOf, xeroConnected }) {
+export function CashflowView({ data: xeroData, loading, error, onRefresh, settings: raw, onSaveSettings, batches, abvMethod, exciseReturns, asOf, xeroConnected, callBank }) {
   const [tab, setTab] = useState("overview");
   const s = cashflowSettings(raw);
+  const bank = useBank(callBank, !!callBank);
+  const data = useMemo(() => {
+    if (!xeroData || !bank.connected || !bank.accounts.length) return xeroData;
+    const ids = Array.isArray(s.bankAccountIds) ? s.bankAccountIds : null;
+    const accounts = bank.accounts.filter((a) => !ids || ids.includes(a.id));
+    return accounts.length ? { ...xeroData, liveBank: { accounts, fetchedAt: bank.fetchedAt } } : xeroData;
+  }, [xeroData, bank.connected, bank.accounts, bank.fetchedAt, raw]); // eslint-disable-line react-hooks/exhaustive-deps
   const excise = useMemo(() => exciseSchedule(batches, abvMethod, exciseReturns, asOf), [batches, abvMethod, exciseReturns, asOf]);
   const h = useMemo(() => (data ? headline({ data, settings: s, asOf, excise }) : null), [data, raw, asOf, excise]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = (patch, quiet) => onSaveSettings({ ...(raw || {}), ...patch }, quiet);
@@ -569,7 +658,7 @@ export function CashflowView({ data, loading, error, onRefresh, settings: raw, o
           {tab === "owed" && <OwedTab data={data} asOf={asOf} />}
           {tab === "profit" && <ProfitTab h={h} s={s} />}
           {tab === "whatif" && <WhatIfTab data={data} s={s} asOf={asOf} excise={excise} onSave={save} />}
-          {tab === "settings" && <SettingsTab s={s} asOf={asOf} onSave={save} />}
+          {tab === "settings" && <SettingsTab s={s} asOf={asOf} onSave={save} bank={bank} />}
         </>
       )}
     </div>

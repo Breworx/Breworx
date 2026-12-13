@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { Plus, Droplet, X, TrendingUp, Beaker, Package, AlertTriangle, Truck, CheckCircle2, Trash2, LogOut, Settings, Users, Home, LayoutGrid, FileText, FlaskConical, Warehouse, Box, Layers, Info, Calendar, Search, Menu, QrCode, Sparkles, DollarSign, Mail } from "lucide-react";
 import { MarketingView } from "./components/marketing";
 import { supabase } from "./supabaseClient";
@@ -1679,6 +1679,15 @@ function TankLogApp() {
   };
 
   const [xeroNeedsReconnect, setXeroNeedsReconnect] = useState(false);
+  const callBank = useCallback(async (action, extra) => {
+    const token = await getAuthToken();
+    const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/akahu`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, apikey: import.meta.env.VITE_SUPABASE_ANON_KEY },
+      body: JSON.stringify({ action, ...extra }),
+    });
+    return res.json();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const callXeroApi = async (action, extra) => {
     const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
     const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -5668,6 +5677,7 @@ function TankLogApp() {
 
             {!loadingData && view === "cashflow" && isOwner && (
               <CashflowView
+                callBank={callBank}
                 data={cashflowData}
                 loading={cashflowLoading}
                 error={cashflowError}
