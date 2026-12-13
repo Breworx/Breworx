@@ -263,7 +263,7 @@ export function forecast({ data, settings: raw, asOf, excise = [], weeks = 13, u
     const w = (overdue ? weeksArr[0] : weekFor(iso));
     if (!w || !amount) return;
     w[key] += amount;
-    w.items.push({ label, amount, kind, date: iso, overdue });
+    w.items.push({ label, amount, kind, date: iso, overdue, dir: /^in|In$/.test(key) ? "in" : "out" });
   };
 
   // Known money owed both ways.
@@ -276,7 +276,7 @@ export function forecast({ data, settings: raw, asOf, excise = [], weeks = 13, u
     if (d.type === "ACCPAY") {
       if (late && s.overdueBills === "spread") {
         const each = d.amountDue / weeks;
-        weeksArr.forEach((w) => { w.outKnown += each; w.items.push({ label: `${d.contact} (old bill, spread)`, amount: each, kind: "bill", date: w.from, overdue: true }); });
+        weeksArr.forEach((w) => { w.outKnown += each; w.items.push({ label: `${d.contact} (old bill, spread)`, amount: each, kind: "bill", date: w.from, overdue: true, dir: "out" }); });
       } else add(late ? asOf : due, "outKnown", d.amountDue, `${d.contact}${d.number ? ` · ${d.number}` : ""}`, "bill", late);
     }
   });
@@ -338,6 +338,36 @@ export function forecast({ data, settings: raw, asOf, excise = [], weeks = 13, u
   });
   const low = weeksArr.reduce((m, w) => (w.yours < m.yours ? w : m), weeksArr[0]);
   return { start, startPot: pot0, startYours: start - pot0, weeks: weeksArr, low, end: weeksArr[weeksArr.length - 1], typical: typ };
+}
+
+// ─── The simple sum: bank − tax pot − what must go out soon + what's coming in ─
+// Only uses things we actually know about (bills, plans, regular costs, invoices),
+// not guesses. Tax payments (excise/GST) come out of the tax pot, so they're
+// listed but not taken off twice.
+export function simpleMoney(h, s, asOf, days = 28) {
+  const until = addDays(asOf, days - 1);
+  const items = h.fc.weeks.flatMap((w) => w.items).filter((it) => it.date <= until || it.overdue);
+  const outs = [];
+  const ins = [];
+  const tax = [];
+  let spread = 0;
+  items.forEach((it) => {
+    if (it.kind === "scenario") return;
+    if (it.kind === "excise" || it.kind === "gst") { tax.push(it); return; }
+    if (it.dir === "in") { ins.push(it); return; }
+    if (it.kind === "bill" && /old bill, spread/.test(it.label)) { if (it.date <= until) spread += it.amount; return; }
+    outs.push(it);
+  });
+  if (spread > 0.5) outs.push({ label: "Old unpaid bills (a share of them)", amount: spread, date: asOf, kind: "bill" });
+  const byDate = (a, b) => (a.date || "").localeCompare(b.date || "");
+  outs.sort(byDate); ins.sort(byDate); tax.sort(byDate);
+  const sum = (a) => a.reduce((t, x) => t + x.amount, 0);
+  const outTotal = sum(outs);
+  const inTotal = sum(ins);
+  const taxTotal = sum(tax);
+  const left = h.bank.total - h.pot.pot - outTotal + inTotal;
+  const status = left >= s.minBalance ? "good" : left >= 0 ? "tight" : "short";
+  return { days, until, bank: h.bank.total, pot: h.pot.pot, outs, outTotal, ins, inTotal, tax, taxTotal, potShort: Math.max(0, taxTotal - h.pot.pot), left, status };
 }
 
 // ─── Headline numbers & plain-English insights ──────────────────────────────
